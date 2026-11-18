@@ -11,6 +11,6 @@ next-env.d.ts
 !.env.example
 
 # Datos personales que se quedan solo en tu laptop
-cvs/
+/cvs/
 *.pdf
 .DS_Store
