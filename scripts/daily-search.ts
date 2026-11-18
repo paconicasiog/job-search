@@ -229,6 +229,20 @@ async function main() {
     );
   }
 
+  // Reintentar las que se guardaron sin puntaje (p. ej. OpenAI falló otro día)
+  const { data: unscored } = await db
+    .from("offers")
+    .select("*")
+    .eq("user_id", userId)
+    .in("status", ["nueva", "por_aplicar"])
+    .is("score", null)
+    .limit(20);
+  for (const o of unscored ?? []) {
+    const scored = await scoreOffer(db, userId, o);
+    await db.from("offers").update(scored).eq("id", o.id);
+    console.log(`  reintento ${typeof scored.score === "number" ? scored.score : "–"} ${o.title}`);
+  }
+
   // Ofertas sin decidir o por aplicar cuya fecha límite ya pasó → cerrada
   const today = new Date().toISOString().slice(0, 10);
   await db

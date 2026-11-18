@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { deleteOffer, rescore, saveDetails, setStatus } from "../../actions";
 import { Shell } from "@/components/Shell";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BestCv, GatePill, OfferMeta, Score, SourceLinks } from "@/components/ui";
 import { requireUser } from "@/lib/supabase/server";
@@ -110,7 +111,7 @@ export default async function OfferPage({
       )}
 
       <form action={deleteOffer.bind(null, o.id)} style={{ marginTop: 24 }}>
-        <SubmitButton className="danger" pending="Borrando…">Borrar oferta</SubmitButton>
+        <ConfirmButton className="danger" message="¿Borrar esta oferta? Si la borras, la búsqueda diaria podría volver a traerla. Para que no vuelva, márcala como Descartada.">Borrar oferta</ConfirmButton>
       </form>
     </Shell>
   );
