@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+
+# Secretos: NUNCA subirlos
+.env
+.env.*
+!.env.example
+
+# Datos personales que se quedan solo en tu laptop
+cvs/
+*.pdf
+.DS_Store

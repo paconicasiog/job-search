@@ -1,0 +1,68 @@
+import type { RawOffer } from "../types";
+import { toIsoDate } from "../text";
+
+// JSearch (RapidAPI) agrega Google for Jobs: LinkedIn, Indeed, OCC, Glassdoor, sitios de empresas...
+// Plan gratis ≈ 200 peticiones al mes → por defecto 5 consultas al día. Requiere RAPIDAPI_KEY.
+
+interface JSearchJob {
+  job_id: string;
+  job_title: string;
+  employer_name?: string;
+  job_apply_link?: string;
+  job_description?: string;
+  job_is_remote?: boolean;
+  job_city?: string | null;
+  job_state?: string | null;
+  job_country?: string | null;
+  job_location?: string | null;
+  job_posted_at_datetime_utc?: string | null;
+  job_offer_expiration_datetime_utc?: string | null;
+  job_min_salary?: number | null;
+  job_max_salary?: number | null;
+  job_salary_currency?: string | null;
+  job_salary_period?: string | null;
+}
+
+export function jsearchEnabled(): boolean {
+  return Boolean(process.env.RAPIDAPI_KEY);
+}
+
+export async function searchJSearch(query: string, maxAgeDays: number): Promise<(RawOffer & { deadline: string | null })[]> {
+  const params = new URLSearchParams({
+    query,
+    page: "1",
+    num_pages: "1",
+    country: "mx",
+    date_posted: maxAgeDays <= 1 ? "today" : maxAgeDays <= 3 ? "3days" : "week",
+  });
+  const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
+    headers: {
+      "X-RapidAPI-Key": process.env.RAPIDAPI_KEY!,
+      "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
+    },
+  });
+  if (!res.ok) throw new Error(`JSearch respondió ${res.status}`);
+  const data = (await res.json()) as { data?: JSearchJob[] };
+  return (data.data ?? []).map((j) => {
+    const location =
+      j.job_location || [j.job_city, j.job_state, j.job_country].filter(Boolean).join(", ") || null;
+    const salary =
+      j.job_min_salary || j.job_max_salary
+        ? `${j.job_salary_currency ?? ""} ${j.job_min_salary ?? "?"} – ${j.job_max_salary ?? "?"} ${j.job_salary_period ? `/${j.job_salary_period.toLowerCase()}` : ""}`.trim()
+        : null;
+    return {
+      source: "jsearch" as const,
+      external_id: j.job_id,
+      url: j.job_apply_link ?? null,
+      title: j.job_title,
+      company: j.employer_name ?? null,
+      location,
+      work_mode: j.job_is_remote ? ("remote" as const) : null,
+      posted_at: toIsoDate(j.job_posted_at_datetime_utc),
+      salary,
+      description: j.job_description ?? null,
+      description_partial: false,
+      deadline: toIsoDate(j.job_offer_expiration_datetime_utc),
+    };
+  });
+}

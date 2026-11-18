@@ -1,0 +1,262 @@
+/**
+ * Búsqueda diaria: junta ofertas nuevas, filtra, puntúa con IA y las deja en tu bandeja.
+ *
+ *   npm run search            → búsqueda real (necesita .env.local o variables de entorno)
+ *   npm run search -- --dry   → solo muestra qué encontraría (sin IA y sin escribir en la base)
+ */
+import { config } from "../lib/config";
+import { matchRole, prefilterLocation } from "../lib/filters";
+import { scoreOffer } from "../lib/scoring";
+import { adzunaEnabled, searchAdzuna } from "../lib/sources/adzuna";
+import { searchDynamite, searchWeWorkRemotely, searchWorkable, searchWorkingNomads } from "../lib/sources/boards";
+import { jsearchEnabled, searchJSearch } from "../lib/sources/jsearch";
+import { linkedInDetail, searchLinkedIn } from "../lib/sources/linkedin";
+import { adminClient } from "../lib/supabase/admin";
+import { dedupeKey } from "../lib/text";
+import type { RawOffer, Source } from "../lib/types";
+
+const DRY = process.argv.includes("--dry");
+const S = config.search;
+
+type Found = RawOffer & { deadline?: string | null; role: string; key: string };
+type Stats = Record<string, { found: number; error: string | null }>;
+
+// Si la misma oferta llega de varias fuentes, nos quedamos con la de descripción más completa.
+const PRIORITY: Record<Source, number> = {
+  jsearch: 3, workable: 3, dynamitejobs: 3, weworkremotely: 2, workingnomads: 2, linkedin: 2, adzuna: 1, manual: 0,
+};
+
+async function collect(stats: Stats): Promise<RawOffer[]> {
+  const all: RawOffer[] = [];
+  const run = async (source: string, fn: () => Promise<RawOffer[]>) => {
+    stats[source] ??= { found: 0, error: null };
+    try {
+      const r = await fn();
+      stats[source].found += r.length;
+      all.push(...r);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      stats[source].error = msg;
+      console.warn(`  ⚠ ${source}: ${msg}`);
+    }
+  };
+
+  if (S.linkedin.enabled) {
+    console.log("LinkedIn…");
+    for (const role of config.roles)
+      for (const q of role.queries)
+        for (const loc of S.linkedin.locations)
+          for (let page = 0; page < S.linkedin.pages_per_query; page++)
+            await run("linkedin", () =>
+              searchLinkedIn({
+                keywords: q,
+                location: loc.location,
+                remoteOnly: loc.remote_only,
+                maxAgeDays: S.max_age_days,
+                page,
+              }),
+            );
+  }
+
+  if (S.adzuna.enabled && adzunaEnabled()) {
+    console.log("Adzuna…");
+    for (const role of config.roles)
+      for (const q of role.queries) await run("adzuna", () => searchAdzuna(q, S.adzuna.where, S.max_age_days));
+  } else if (S.adzuna.enabled) {
+    console.log("Adzuna: sin ADZUNA_APP_ID/ADZUNA_APP_KEY, se omite.");
+  }
+
+  if (S.jsearch.enabled && jsearchEnabled()) {
+    console.log("JSearch…");
+    const queries = config.roles.map((r) => `${r.queries[0]} in Mexico`).slice(0, S.jsearch.queries_per_day);
+    for (const q of queries) await run("jsearch", () => searchJSearch(q, S.max_age_days));
+  } else if (S.jsearch.enabled) {
+    console.log("JSearch: sin RAPIDAPI_KEY, se omite.");
+  }
+
+  if (S.workable.enabled) {
+    console.log("Workable…");
+    for (const role of config.roles)
+      for (const q of role.queries)
+        for (const loc of S.workable.locations) await run("workable", () => searchWorkable(q, loc));
+  }
+
+  if (S.weworkremotely.enabled) {
+    console.log("We Work Remotely…");
+    await run("weworkremotely", () => searchWeWorkRemotely(S.weworkremotely.feeds));
+  }
+
+  if (S.workingnomads.enabled) {
+    console.log("Working Nomads…");
+    await run("workingnomads", () => searchWorkingNomads());
+  }
+
+  if (S.dynamitejobs.enabled) {
+    console.log("Dynamite Jobs…");
+    await run("dynamitejobs", () => searchDynamite(S.dynamitejobs.categories, (t) => matchRole(t) !== null));
+  }
+
+  return all;
+}
+
+/** Días desde la publicación (null si el portal no da fecha). */
+function ageDays(postedAt: string | null): number | null {
+  if (!postedAt) return null;
+  return Math.floor((Date.now() - new Date(postedAt + "T00:00:00Z").getTime()) / 86400000);
+}
+
+/** URL sin parámetros de rastreo ni "/" final, para comparar. */
+function cleanUrl(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    for (const k of [...u.searchParams.keys()]) if (/^(utm_|ref|trk|refId|trackingId)/i.test(k)) u.searchParams.delete(k);
+    u.hash = "";
+    return u.toString().replace(/\/$/, "");
+  } catch {
+    return url;
+  }
+}
+
+function filterAndDedupe(raw: RawOffer[]) {
+  const byKey = new Map<string, Found>();
+  let offRole = 0;
+  let tooOld = 0;
+  let noDate = 0;
+  const offLocation: string[] = [];
+  for (const o of raw) {
+    // 1) Antigüedad: solo publicaciones de menos de max_age_days días
+    const age = ageDays(o.posted_at);
+    if (age === null) {
+      noDate++;
+      if (!S.keep_unknown_date) continue;
+    } else if (age >= S.max_age_days) {
+      tooOld++;
+      continue;
+    }
+    o.url = cleanUrl(o.url);
+    const role = matchRole(o.title);
+    if (!role) {
+      offRole++;
+      continue;
+    }
+    const loc = prefilterLocation(o);
+    if (!loc.keep) {
+      offLocation.push(`${o.title} — ${loc.reason}`);
+      continue;
+    }
+    const key = dedupeKey(o.company, o.title);
+    const prev = byKey.get(key);
+    if (!prev || PRIORITY[o.source] > PRIORITY[prev.source]) byKey.set(key, { ...o, role, key });
+  }
+  // Misma URL con distinto título/empresa (pasa entre portales) → una sola
+  const seenUrls = new Set<string>();
+  const offers = [...byKey.values()].filter((o) => !o.url || (seenUrls.has(o.url) ? false : (seenUrls.add(o.url), true)));
+  return { offers, offRole, offLocation, tooOld, noDate };
+}
+
+async function main() {
+  const started = Date.now();
+  const stats: Stats = {};
+  const raw = await collect(stats);
+  const { offers, offRole, offLocation, tooOld, noDate } = filterAndDedupe(raw);
+  console.log(
+    `\nEncontradas ${raw.length} · con ${S.max_age_days}+ días ${tooOld} · sin fecha ${noDate}${S.keep_unknown_date ? " (se conservan)" : " (descartadas)"} · fuera de tus roles ${offRole} · fuera de zona ${offLocation.length} · candidatas únicas ${offers.length}`,
+  );
+
+  if (DRY) {
+    const bySource: Record<string, number> = {};
+    for (const o of offers) bySource[o.source] = (bySource[o.source] ?? 0) + 1;
+    console.log("Candidatas por portal:", Object.entries(bySource).map(([k, v]) => `${k} ${v}`).join(" · "));
+    console.log("Encontradas por portal:", Object.entries(stats).map(([k, v]) => `${k} ${v.found}${v.error ? " ⚠" : ""}`).join(" · "));
+    for (const o of [...offers].sort((a, b) => a.source.localeCompare(b.source)).filter((o) => o.source !== "linkedin").slice(0, 40))
+      console.log(`  [${o.source}] ${o.role.padEnd(14)} ${o.title} — ${o.company ?? "?"} (${o.location ?? "?"}) ${o.posted_at ?? ""}`);
+    if (offLocation.length) console.log("\nDescartadas por ubicación (ejemplos):\n  " + offLocation.slice(0, 8).join("\n  "));
+    console.log("\n--dry: no se puntuó ni se guardó nada.");
+    return;
+  }
+
+  const userId = process.env.OWNER_USER_ID;
+  if (!userId) throw new Error("Falta OWNER_USER_ID (tu id de usuario de Supabase)");
+  const db = adminClient();
+
+  const { data: runRow } = await db
+    .from("search_runs")
+    .insert({ user_id: userId, found: raw.length })
+    .select("id")
+    .single();
+
+  // Quitar las ya guardadas (en cualquier estado, incluidas las descartadas):
+  // misma empresa + puesto, o misma URL.
+  const existingKeys = new Set<string>();
+  const existingUrls = new Set<string>();
+  const lookup = async (column: "dedupe_key" | "url", values: string[], into: Set<string>) => {
+    for (let i = 0; i < values.length; i += 100) {
+      const { data, error } = await db
+        .from("offers")
+        .select(column)
+        .eq("user_id", userId)
+        .in(column, values.slice(i, i + 100));
+      if (error) throw new Error(`Leyendo ofertas guardadas: ${error.message}`);
+      data?.forEach((r: Record<string, string | null>) => r[column] && into.add(r[column]!));
+    }
+  };
+  await lookup("dedupe_key", offers.map((o) => o.key), existingKeys);
+  await lookup("url", offers.map((o) => o.url).filter((u): u is string => Boolean(u)), existingUrls);
+  const isSaved = (o: Found) => existingKeys.has(o.key) || (o.url !== null && existingUrls.has(o.url));
+  const fresh = offers.filter((o) => !isSaved(o)).slice(0, S.max_new_offers_per_run);
+  console.log(`Nuevas para puntuar: ${fresh.length} (ya guardadas: ${offers.length - offers.filter((o) => !isSaved(o)).length})`);
+
+  let inserted = 0;
+  const errors: string[] = [];
+  for (const [i, o] of fresh.entries()) {
+    if (o.source === "linkedin" && o.external_id && !o.description) {
+      const d = await linkedInDetail(o.external_id);
+      if (d.description) {
+        o.description = d.description;
+        o.description_partial = false;
+      }
+      o.work_mode ??= d.work_mode;
+    }
+    const scored = await scoreOffer(db, userId, o);
+    const { role: _role, key, ...rest } = o;
+    const row = { ...rest, ...scored, user_id: userId, dedupe_key: key, status: "nueva" };
+    const { error } = await db.from("offers").upsert(row, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true });
+    if (error) errors.push(`${o.title}: ${error.message}`);
+    else inserted++;
+    console.log(
+      `  ${i + 1}/${fresh.length} ${typeof scored.score === "number" ? String(scored.score).padStart(3) : "  –"} ${o.title} — ${o.company ?? "?"}${scored.scoring_error ? `  ⚠ ${scored.scoring_error}` : ""}`,
+    );
+  }
+
+  // Ofertas sin decidir o por aplicar cuya fecha límite ya pasó → cerrada
+  const today = new Date().toISOString().slice(0, 10);
+  await db
+    .from("offers")
+    .update({ status: "cerrada" })
+    .eq("user_id", userId)
+    .in("status", ["nueva", "por_aplicar"])
+    .lt("deadline", today);
+
+  if (runRow) {
+    await db
+      .from("search_runs")
+      .update({
+        finished_at: new Date().toISOString(),
+        inserted,
+        source_stats: stats,
+        errors: errors.length ? errors : null,
+      })
+      .eq("id", runRow.id);
+  }
+  console.log(`\nListo en ${Math.round((Date.now() - started) / 1000)} s: ${inserted} ofertas nuevas en tu bandeja.`);
+  if (errors.length) {
+    console.error("Errores al guardar:\n  " + errors.join("\n  "));
+    process.exitCode = 1;
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

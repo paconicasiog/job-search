@@ -1,0 +1,183 @@
+{
+  "_ayuda": "Edita este archivo para ajustar la búsqueda. Se lee en cada búsqueda diaria y al puntuar ofertas agregadas a mano.",
+  "roles": [
+    {
+      "name": "Data Analyst",
+      "queries": [
+        "Data Analyst",
+        "Analista de Datos"
+      ],
+      "title_keywords": [
+        "data analyst",
+        "analista de datos",
+        "analista de información",
+        "analytics analyst",
+        "data & analytics",
+        "analista de analítica"
+      ]
+    },
+    {
+      "name": "Head of Data",
+      "queries": [
+        "Head of Data",
+        "Director de Datos"
+      ],
+      "title_keywords": [
+        "head of data",
+        "head of analytics",
+        "director de datos",
+        "director de analítica",
+        "gerente de datos",
+        "data manager",
+        "analytics manager",
+        "data lead",
+        "lead data"
+      ]
+    },
+    {
+      "name": "Chief of Staff",
+      "queries": [
+        "Chief of Staff"
+      ],
+      "title_keywords": [
+        "chief of staff",
+        "jefe de gabinete",
+        "jefa de gabinete"
+      ]
+    },
+    {
+      "name": "Head of Ops",
+      "queries": [
+        "Head of Operations",
+        "Gerente de Operaciones"
+      ],
+      "title_keywords": [
+        "head of operations",
+        "head of ops",
+        "director de operaciones",
+        "directora de operaciones",
+        "gerente de operaciones",
+        "operations manager",
+        "operations lead",
+        "bizops",
+        "business operations",
+        "strategy & operations",
+        "strategy and operations"
+      ]
+    },
+    {
+      "name": "BI",
+      "queries": [
+        "Business Intelligence",
+        "Inteligencia de Negocios"
+      ],
+      "title_keywords": [
+        "business intelligence",
+        "inteligencia de negocios",
+        "bi analyst",
+        "bi developer",
+        "bi engineer",
+        "bi manager",
+        "bi lead",
+        "power bi",
+        "analista bi",
+        "desarrollador bi"
+      ]
+    }
+  ],
+  "location": {
+    "home": "Ciudad de México, México",
+    "accept": [
+      "Ciudad de México y área metropolitana (presencial, híbrido o remoto)",
+      "Cualquier oferta para México aunque no diga la ciudad",
+      "Remoto desde México o para LATAM",
+      "Remoto global si acepta candidatos en México/LATAM"
+    ],
+    "flag": [
+      "Presencial o híbrido en otra ciudad de México (Monterrey, Guadalajara, etc.)"
+    ],
+    "reject": [
+      "Presencial fuera de México",
+      "Remoto restringido a otro país o región (solo EE. UU., solo Europa, etc.)",
+      "Exige reubicarse fuera de CDMX"
+    ]
+  },
+  "profile": {
+    "_ayuda": "Ajusta idiomas y metas. El resto del perfil sale de tus CVs.",
+    "languages": [
+      {
+        "language": "Español",
+        "level": "Nativo"
+      },
+      {
+        "language": "Inglés",
+        "level": "Avanzado (C1)"
+      },
+      {
+        "language": "Portugués",
+        "level": "Intermedio (B1)"
+      }
+    ],
+    "career_goals": [
+      "Roles de liderazgo en datos, BI u operaciones",
+      "Impacto directo en decisiones de negocio"
+    ],
+    "deal_breakers": []
+  },
+  "search": {
+    "_ayuda": "max_age_days: solo entran ofertas publicadas hace menos de N días (y también es la ventana de búsqueda en cada portal). Las ya guardadas nunca se repiten.",
+    "max_age_days": 7,
+    "keep_unknown_date": true,
+    "linkedin": {
+      "enabled": true,
+      "locations": [
+        {
+          "location": "Mexico City, Mexico",
+          "remote_only": false
+        },
+        {
+          "location": "Mexico",
+          "remote_only": false
+        },
+        {
+          "location": "Latin America",
+          "remote_only": true
+        }
+      ],
+      "pages_per_query": 1
+    },
+    "adzuna": {
+      "enabled": false,
+      "where": ""
+    },
+    "jsearch": {
+      "enabled": false,
+      "queries_per_day": 5
+    },
+    "workable": {
+      "enabled": true,
+      "locations": [
+        "Mexico"
+      ]
+    },
+    "weworkremotely": {
+      "enabled": true,
+      "feeds": [
+        "https://weworkremotely.com/remote-jobs.rss",
+        "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss"
+      ]
+    },
+    "workingnomads": {
+      "enabled": true
+    },
+    "dynamitejobs": {
+      "enabled": true,
+      "categories": [
+        "remote-data-analyst-jobs",
+        "remote-management-operations-jobs",
+        "remote-business-development-jobs"
+      ]
+    },
+    "max_new_offers_per_run": 60
+  }
+}
