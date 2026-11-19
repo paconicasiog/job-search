@@ -91,6 +91,7 @@ export async function extractFacts(o: {
 export async function enrichFields(o: Parameters<typeof extractFacts>[0]): Promise<Record<string, unknown>> {
   const f = await extractFacts(o);
   const { work_mode, ...rest } = f;
+  if (rest.country && /^(latam|latinoam[eé]rica|latin america|am[eé]rica latina)$/i.test(rest.country.trim())) rest.country = "LATAM";
   const out: Record<string, unknown> = { ...rest, company_clean: cleanCompany(o.company), enriched_at: new Date().toISOString() };
   if (o.work_mode) out.work_mode_source = "portal";
   else if (work_mode) Object.assign(out, { work_mode, work_mode_source: "ia" });
