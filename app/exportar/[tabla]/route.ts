@@ -8,6 +8,8 @@ const VIEWS: Record<string, string> = {
   etapas: "v_steps",
   solicitudes: "v_step_requests",
   preguntas: "v_questions",
+  "preguntas-postulacion": "v_application_questions",
+  ml: "v_ml_applications",
 };
 
 function csvCell(v: unknown): string {

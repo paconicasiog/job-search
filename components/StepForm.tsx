@@ -10,7 +10,7 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/
 export function StepForm({
   offerId,
   step,
-  defaultStage = "postulacion",
+  defaultStage = "filtro_rh",
   onDone,
 }: {
   offerId: string;
@@ -34,7 +34,7 @@ export function StepForm({
         <div>
           <label>Etapa</label>
           <select name="stage" value={stage} onChange={(e) => setStage(e.target.value as Stage)}>
-            {STAGES.map((s) => (
+            {STAGES.filter((s) => s !== "postulacion" || step?.stage === "postulacion").map((s) => (
               <option key={s} value={s}>{STAGE_LABEL[s]}</option>
             ))}
           </select>

@@ -3,6 +3,8 @@ import { Shell } from "@/components/Shell";
 import { SOURCE_LABEL } from "@/components/ui";
 import { requireUser } from "@/lib/supabase/server";
 import {
+  APP_Q_LABEL,
+  type AppQA,
   CATEGORY_LABEL,
   CHANNELS,
   REQUEST_LABEL,
@@ -159,6 +161,26 @@ export default async function Analisis() {
     gotInterview,
   );
 
+  // Preguntas del formulario al aplicar
+  const byAppQ = group(
+    applied,
+    (o) => [...new Set(((o.application_qa ?? []) as AppQA[]).map((q) => APP_Q_LABEL[q.type] ?? q.type))],
+    gotInterview,
+  );
+  const noAppQ = applied.filter((o) => !(o.application_qa ?? []).length);
+
+  // Salario pedido (MXN mensual para comparar; USD se excluye)
+  const monthlyMxn = (o: Offer) => {
+    if (o.salary_asked == null || o.salary_currency === "USD") return null;
+    return o.salary_period === "anual" ? o.salary_asked / 12 : o.salary_asked;
+  };
+  const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+  const nums = (xs: Offer[]) => xs.map(monthlyMxn).filter((x): x is number => x != null);
+  const salAll = nums(applied);
+  const salYes = nums(applied.filter(gotInterview));
+  const salNo = nums(applied.filter((o) => !gotInterview(o) && gotAnswer(o)));
+  const money = (n: number | null) => (n == null ? "—" : `$${n.toLocaleString("es-MX")}`);
+
   // Revisiones de la IA sobre tus respuestas
   const verdicts = { fuerte: 0, aceptable: 0, "débil": 0 };
   let qaCount = 0;
@@ -226,7 +248,22 @@ export default async function Analisis() {
         Si la mayoría se cae en la postulación, revisa CV y tipo de oferta. Si se caen en entrevistas, el foco son tus respuestas.
       </p>
 
-      <h2>Según lo que te pidieron</h2>
+      <h2>Preguntas al aplicar</h2>
+      <p className="small muted">Porcentaje que llegó a entrevista según lo que pedía el formulario.</p>
+      <RateTable
+        rows={[...byAppQ.values(), { label: "Formulario sin preguntas", n: noAppQ.length, good: noAppQ.filter(gotInterview).length }]}
+        goodLabel="Entrevista"
+        empty="Registra las preguntas del formulario en la sección Postulación de cada oferta."
+      />
+      {salAll.length > 0 && (
+        <div className="stat" style={{ marginTop: 8 }}>
+          <div><b>{money(avg(salAll))}</b>pides en promedio (MXN/mes)</div>
+          <div><b>{money(avg(salYes))}</b>cuando te entrevistaron</div>
+          <div><b>{money(avg(salNo))}</b>cuando te rechazaron</div>
+        </div>
+      )}
+
+      <h2>En entrevistas, según lo que te pidieron</h2>
       <RateTable
         rows={[...byRequest.values(), { label: "No pidieron nada extra", n: noRequest.length, good: noRequest.filter(advanced).length }]}
         goodLabel="Avanzaste"
@@ -286,10 +323,12 @@ export default async function Analisis() {
         <a className="btn" href="/exportar/etapas">Etapas</a>
         <a className="btn" href="/exportar/preguntas">Preguntas y respuestas</a>
         <a className="btn" href="/exportar/solicitudes">Lo que te pidieron</a>
+        <a className="btn" href="/exportar/preguntas-postulacion">Preguntas al aplicar</a>
+        <a className="btn" href="/exportar/ml">Dataset para ML</a>
       </div>
 
       <h2>Diagnóstico con IA</h2>
-      {steps.length ? (
+      {steps.length || applied.some((o) => (o.application_qa ?? []).length) ? (
         <PatternsPanel />
       ) : (
         <p className="small muted">

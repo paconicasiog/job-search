@@ -7,7 +7,7 @@ import { embedCv, scoreOffer } from "@/lib/scoring";
 import { isAllowed, requireUser, serverClient } from "@/lib/supabase/server";
 import { dedupeKey, htmlToText } from "@/lib/text";
 import { findPatterns, reviewAnswers, type PatternReport } from "@/lib/process";
-import { REQUESTS, RESULTS, STAGES, STATUSES, type Status } from "@/lib/types";
+import { APP_Q_KIND, APP_Q_LABEL, CHANNELS, REQUESTS, RESULTS, STAGES, STATUSES, parseMoney, type Status } from "@/lib/types";
 
 export type FormState = { ok?: boolean; error?: string; message?: string; step?: "code" };
 
@@ -72,6 +72,42 @@ export async function saveDetails(id: string, form: FormData) {
     deadline: date("deadline"),
     applied_at: date("applied_at"),
   };
+  // Preguntas del formulario de postulación + salario pedido
+  if (form.has("application_qa")) {
+    let raw: unknown = [];
+    try {
+      raw = JSON.parse(String(form.get("application_qa") || "[]"));
+    } catch {}
+    const labels = new Map(Object.entries(APP_Q_LABEL).map(([k, l]) => [l.toLowerCase(), k]));
+    const qa = (Array.isArray(raw) ? raw : [])
+      .map((x) => {
+        const t = String(x?.type ?? "").trim().toLowerCase().slice(0, 60);
+        const type = t in APP_Q_LABEL ? t : labels.get(t) ?? (t || "otra");
+        return {
+          type,
+          question: String(x?.question ?? "").trim().slice(0, 1000),
+          answer: String(x?.answer ?? "").trim().slice(0, 8000),
+          kind: APP_Q_KIND[type] ?? "texto",
+        };
+      })
+      .filter((x) => x.question || x.answer)
+      .slice(0, 50);
+    let asked = parseMoney(String(form.get("salary_asked") || ""));
+    if (asked === null) {
+      const sal = qa.find((x) => x.type === "salario");
+      asked = sal ? parseMoney(sal.answer) : null;
+    }
+    const cur = String(form.get("salary_currency") || "MXN");
+    const per = String(form.get("salary_period") || "mensual");
+    const ch = String(form.get("apply_channel") || "");
+    Object.assign(update, {
+      application_qa: qa,
+      salary_asked: asked,
+      salary_currency: ["MXN", "USD"].includes(cur) ? cur : "MXN",
+      salary_period: ["mensual", "anual"].includes(per) ? per : "mensual",
+      apply_channel: CHANNELS.some(([k]) => k === ch) ? ch : null,
+    });
+  }
   // Datos de la oferta (solo si vienen en el formulario)
   if (form.has("title")) {
     const title = text("title");
@@ -325,11 +361,15 @@ export async function analyzePatterns(_: PatternState): Promise<PatternState> {
   const { db } = await requireUser();
   const [{ data: steps }, { data: offers }] = await Promise.all([
     db.from("process_steps").select("*").order("happened_on", { ascending: true }),
-    db.from("offers").select("id,title,company,status,score,source,applied_cv_id,best_cv_id").neq("status", "nueva"),
+    db
+      .from("offers")
+      .select("id,title,company,status,score,source,applied_cv_id,best_cv_id,application_qa,salary_asked,salary_currency,salary_period,salary,apply_channel")
+      .neq("status", "nueva"),
   ]);
-  if (!steps?.length) return { error: "Primero registra algunas etapas en tus ofertas." };
+  const hasAppQa = (offers ?? []).some((o) => (o.application_qa ?? []).length);
+  if (!steps?.length && !hasAppQa) return { error: "Primero registra preguntas o etapas en tus ofertas." };
   try {
-    return { result: await findPatterns(steps, offers ?? []) };
+    return { result: await findPatterns(steps ?? [], offers ?? []) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

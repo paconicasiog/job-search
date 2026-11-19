@@ -4,10 +4,11 @@ import { Shell } from "@/components/Shell";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BestCv, GatePill, OfferMeta, Score, SourceLinks } from "@/components/ui";
+import { ApplyQuestions } from "@/components/ApplyQuestions";
 import { Process } from "@/components/Process";
 import { companyNames } from "@/lib/companies";
 import { requireUser } from "@/lib/supabase/server";
-import { STATUSES, STATUS_LABEL, type Offer, type ProcessStep } from "@/lib/types";
+import { APP_Q_LABEL, CHANNELS, STATUSES, STATUS_LABEL, type AppQA, type Offer, type ProcessStep } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -28,6 +29,13 @@ export default async function OfferPage({
     db.from("process_steps").select("*").eq("offer_id", id).order("happened_on", { ascending: true }).order("created_at"),
     companyNames(db),
   ]);
+  // Tipos de pregunta que tú has creado antes (para autocompletar)
+  const { data: qaHist } = await db.from("offers").select("application_qa").neq("application_qa", "[]").limit(1000);
+  const customTypes = [
+    ...new Set(
+      (qaHist ?? []).flatMap((r) => ((r.application_qa ?? []) as AppQA[]).map((q) => q.type).filter((t) => !(t in APP_Q_LABEL))),
+    ),
+  ];
   const steps = (stepsRes.data ?? []) as ProcessStep[];
   const stepsMissing = Boolean(stepsRes.error);
   if (!data) notFound();
@@ -58,47 +66,7 @@ export default async function OfferPage({
         ))}
       </div>
 
-      {o.status !== "nueva" &&
-        (stepsMissing ? (
-          <p className="banner">Para registrar etapas, corre la migración 0004_process_steps.sql en Supabase.</p>
-        ) : (
-          <Process offerId={o.id} steps={steps} />
-        ))}
-
-      <h2>Match {o.verdict ? `· ${o.verdict}` : ""}</h2>
-      {o.summary && <p>{o.summary}</p>}
-      {s && (
-        <div className="grid4">
-          <div><b>{s.technical}</b>Técnico</div>
-          <div><b>{s.experience}</b>Experiencia</div>
-          <div><b>{s.culture}</b>Cultura</div>
-          <div><b>{s.career}</b>Carrera</div>
-        </div>
-      )}
-      <div className="row" style={{ marginTop: 8 }}>
-        <GatePill gate={o.location_verdict} label="Ubicación" note={o.location_note} />
-        <GatePill gate={o.language_gate} label="Idioma" note={o.language_note} />
-        {o.description_partial && <span className="pill warn">descripción parcial</span>}
-        {o.scoring_error && <span className="pill warn">{o.scoring_error}</span>}
-      </div>
-      {o.strengths?.length ? (
-        <>
-          <p className="small muted" style={{ marginTop: 12 }}>Por qué encaja</p>
-          <ul className="bullets">{o.strengths.map((x) => <li key={x}>{x}</li>)}</ul>
-        </>
-      ) : null}
-      {o.gaps?.length ? (
-        <>
-          <p className="small muted" style={{ marginTop: 12 }}>Qué te falta</p>
-          <ul className="bullets">{o.gaps.map((x) => <li key={x}>{x}</li>)}</ul>
-        </>
-      ) : null}
-      <BestCv o={o} detail />
-      <form action={rescore.bind(null, o.id)} style={{ marginTop: 8 }}>
-        <SubmitButton pending="Puntuando…">Volver a puntuar</SubmitButton>
-      </form>
-
-      <h2>Datos y notas</h2>
+      <h2>Postulación</h2>
       <form action={saveDetails.bind(null, o.id)}>
         <label htmlFor="applied_cv_id">CV que enviaste</label>
         <select id="applied_cv_id" name="applied_cv_id" defaultValue={o.applied_cv_id ?? ""}>
@@ -117,6 +85,24 @@ export default async function OfferPage({
             <input id="deadline" name="deadline" type="date" defaultValue={o.deadline ?? ""} />
           </div>
         </div>
+        <label htmlFor="apply_channel">¿Cómo aplicaste?</label>
+        <select id="apply_channel" name="apply_channel" defaultValue={o.apply_channel ?? ""}>
+          <option value="">—</option>
+          {CHANNELS.map(([k, l]) => (
+            <option key={k} value={k}>{l}</option>
+          ))}
+        </select>
+
+        <label>Preguntas del formulario al aplicar</label>
+        <p className="small muted" style={{ margin: 0 }}>
+          Lo que te pidió el formulario: salario, video, carta, años de experiencia… con tu respuesta o link.
+        </p>
+        <ApplyQuestions
+          initial={(o.application_qa ?? []) as AppQA[]}
+          customTypes={customTypes}
+          salary={{ asked: o.salary_asked, currency: o.salary_currency, period: o.salary_period }}
+        />
+
         <label htmlFor="notes">Notas (contactos, seguimiento…)</label>
         <textarea id="notes" name="notes" defaultValue={o.notes ?? ""} />
 
@@ -157,6 +143,46 @@ export default async function OfferPage({
         <div style={{ marginTop: 10 }}>
           <SubmitButton className="primary">Guardar</SubmitButton>
         </div>
+      </form>
+
+      {o.status !== "nueva" &&
+        (stepsMissing ? (
+          <p className="banner">Para registrar etapas, corre la migración 0004_process_steps.sql en Supabase.</p>
+        ) : (
+          <Process offerId={o.id} steps={steps} />
+        ))}
+
+      <h2>Match {o.verdict ? `· ${o.verdict}` : ""}</h2>
+      {o.summary && <p>{o.summary}</p>}
+      {s && (
+        <div className="grid4">
+          <div><b>{s.technical}</b>Técnico</div>
+          <div><b>{s.experience}</b>Experiencia</div>
+          <div><b>{s.culture}</b>Cultura</div>
+          <div><b>{s.career}</b>Carrera</div>
+        </div>
+      )}
+      <div className="row" style={{ marginTop: 8 }}>
+        <GatePill gate={o.location_verdict} label="Ubicación" note={o.location_note} />
+        <GatePill gate={o.language_gate} label="Idioma" note={o.language_note} />
+        {o.description_partial && <span className="pill warn">descripción parcial</span>}
+        {o.scoring_error && <span className="pill warn">{o.scoring_error}</span>}
+      </div>
+      {o.strengths?.length ? (
+        <>
+          <p className="small muted" style={{ marginTop: 12 }}>Por qué encaja</p>
+          <ul className="bullets">{o.strengths.map((x) => <li key={x}>{x}</li>)}</ul>
+        </>
+      ) : null}
+      {o.gaps?.length ? (
+        <>
+          <p className="small muted" style={{ marginTop: 12 }}>Qué te falta</p>
+          <ul className="bullets">{o.gaps.map((x) => <li key={x}>{x}</li>)}</ul>
+        </>
+      ) : null}
+      <BestCv o={o} detail />
+      <form action={rescore.bind(null, o.id)} style={{ marginTop: 8 }}>
+        <SubmitButton pending="Puntuando…">Volver a puntuar</SubmitButton>
       </form>
 
       {o.description && (

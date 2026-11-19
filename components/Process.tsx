@@ -98,12 +98,12 @@ function StepCard({ offerId, s }: { offerId: string; s: ProcessStep }) {
 
 export function Process({ offerId, steps }: { offerId: string; steps: ProcessStep[] }) {
   const [adding, setAdding] = useState(false);
-  const next: Stage = steps.length === 0 ? "postulacion" : "entrevista_rh";
+  const next: Stage = steps.length === 0 ? "filtro_rh" : "entrevista_rh";
   return (
     <section>
-      <h2>Proceso</h2>
+      <h2>Etapas después de aplicar</h2>
       <p className="small muted">
-        Registra cada etapa: qué te pidieron (video, ejemplos, pruebas…), qué te preguntaron y qué respondiste. Con eso la sección
+        Llamadas, entrevistas y pruebas: qué te pidieron, qué te preguntaron y qué respondiste. Con eso la sección
         Análisis te dice qué estás haciendo bien o mal.
       </p>
       {steps.map((s) => (

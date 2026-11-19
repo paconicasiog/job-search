@@ -64,6 +64,11 @@ export interface Offer extends RawOffer {
   applied_at: string | null;
   applied_cv_id: string | null;
   notes: string | null;
+  application_qa: AppQA[] | null;
+  apply_channel: string | null;
+  salary_asked: number | null;
+  salary_currency: string | null;
+  salary_period: string | null;
   score: number | null;
   scores: { technical: number; experience: number; culture: number; career: number } | null;
   verdict: string | null;
@@ -203,4 +208,43 @@ export interface ProcessStep {
   ai_feedback: StepFeedback | null;
   ai_feedback_at: string | null;
   created_at: string;
+}
+
+// ------------------------------------------------------------------
+// Preguntas del formulario al momento de aplicar
+// ------------------------------------------------------------------
+
+export const APP_Q_TYPES = [
+  ["salario", "Expectativa salarial", "numero"],
+  ["video", "Video de presentación", "link"],
+  ["carta", "Carta de presentación", "texto"],
+  ["motivacion", "¿Por qué esta empresa / puesto?", "texto"],
+  ["experiencia", "Ejemplo de experiencia", "texto"],
+  ["anos_experiencia", "Años de experiencia en algo", "numero"],
+  ["tecnica", "Pregunta técnica", "texto"],
+  ["disponibilidad", "Disponibilidad / fecha de inicio", "texto"],
+  ["ingles", "Nivel de inglés", "texto"],
+  ["ubicacion", "Ubicación / presencial / reubicación", "texto"],
+  ["permiso", "Permiso de trabajo / visa", "texto"],
+  ["portafolio", "Portafolio / GitHub / link", "link"],
+  ["referencias", "Referencias", "texto"],
+  ["otra", "Otra", "texto"],
+] as const;
+export type AnswerKind = "texto" | "link" | "numero";
+export const APP_Q_LABEL: Record<string, string> = Object.fromEntries(APP_Q_TYPES.map(([k, l]) => [k, l]));
+export const APP_Q_KIND: Record<string, AnswerKind> = Object.fromEntries(APP_Q_TYPES.map(([k, , t]) => [k, t]));
+
+export interface AppQA {
+  type: string;
+  question: string;
+  answer: string;
+  kind: AnswerKind;
+}
+
+/** Convierte "$65,000", "65k", "65 mil" en número. */
+export function parseMoney(s: string): number | null {
+  const m = s.toLowerCase().replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*(k|mil)?/);
+  if (!m) return null;
+  const n = parseFloat(m[1]) * (m[2] ? 1000 : 1);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
