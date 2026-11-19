@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/bandeja", label: "Bandeja" },
   { href: "/seguimiento", label: "Seguimiento" },
   { href: "/agregar", label: "Agregar" },
+  { href: "/analisis", label: "Análisis" },
   { href: "/cvs", label: "CVs" },
 ];
 

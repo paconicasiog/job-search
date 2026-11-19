@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { embedCv, scoreOffer } from "@/lib/scoring";
 import { isAllowed, requireUser, serverClient } from "@/lib/supabase/server";
 import { dedupeKey, htmlToText } from "@/lib/text";
-import { STATUSES, type Status } from "@/lib/types";
+import { findPatterns, reviewAnswers, type PatternReport } from "@/lib/process";
+import { REQUESTS, RESULTS, STAGES, STATUSES, type Status } from "@/lib/types";
 
 export type FormState = { ok?: boolean; error?: string; message?: string; step?: "code" };
 
@@ -59,18 +60,42 @@ export async function setStatus(id: string, status: Status) {
 
 export async function saveDetails(id: string, form: FormData) {
   const { db } = await requireUser();
-  const cv = String(form.get("applied_cv_id") || "");
-  const deadline = String(form.get("deadline") || "");
-  const { error } = await db
+  const text = (k: string) => String(form.get(k) ?? "").trim() || null;
+  const date = (k: string) => {
+    const v = String(form.get(k) || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  };
+  const mode = String(form.get("work_mode") || "");
+  const update: Record<string, unknown> = {
+    notes: text("notes"),
+    applied_cv_id: text("applied_cv_id"),
+    deadline: date("deadline"),
+    applied_at: date("applied_at"),
+  };
+  // Datos de la oferta (solo si vienen en el formulario)
+  if (form.has("title")) {
+    const title = text("title");
+    if (!title) throw new Error("El puesto no puede quedar vacío");
+    const url = text("url");
+    if (url && !/^https?:\/\//i.test(url)) throw new Error("El link debe empezar con http:// o https://");
+    Object.assign(update, {
+      title,
+      company: text("company"),
+      location: text("location"),
+      url,
+      salary: text("salary"),
+      posted_at: date("posted_at"),
+      work_mode: ["remote", "hybrid", "onsite"].includes(mode) ? mode : null,
+    });
+  }
+  let res = await db
     .from("offers")
-    .update({
-      notes: String(form.get("notes") || "") || null,
-      applied_cv_id: cv || null,
-      deadline: /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? deadline : null,
-    })
+    .update(form.has("title") ? { ...update, dedupe_key: dedupeKey(update.company as string | null, update.title as string) } : update)
     .eq("id", id);
-  if (error) throw new Error(error.message);
-  revalidatePath(`/oferta/${id}`);
+  // Si al renombrar choca con otra oferta guardada, conserva la llave anterior.
+  if (res.error?.code === "23505") res = await db.from("offers").update(update).eq("id", id);
+  if (res.error) throw new Error(res.error.message);
+  revalidatePath("/", "layout");
 }
 
 export async function rescore(id: string) {
@@ -231,3 +256,81 @@ export async function rescoreInbox(): Promise<void> {
   revalidatePath("/", "layout");
 }
 
+
+// ------------------------------------------------------------------
+// Proceso: etapas de cada postulación
+// ------------------------------------------------------------------
+
+export async function saveStep(offerId: string, stepId: string | null, form: FormData) {
+  const { db, user } = await requireUser();
+  const stage = String(form.get("stage") || "otro");
+  const result = String(form.get("result") || "pendiente");
+  const date = String(form.get("happened_on") || "");
+  const rating = Number(form.get("self_rating") || 0);
+  const validRequests = new Set<string>(REQUESTS.map(([k]) => k));
+  const qs = form.getAll("q").map(String);
+  const as = form.getAll("a").map(String);
+  const qa = qs
+    .map((q, i) => ({ q: q.trim(), a: (as[i] ?? "").trim() }))
+    .filter((x) => x.q || x.a);
+  const text = (k: string) => String(form.get(k) || "").trim() || null;
+
+  const row = {
+    offer_id: offerId,
+    stage: (STAGES as readonly string[]).includes(stage) ? stage : "otro",
+    result: (RESULTS as readonly string[]).includes(result) ? result : "pendiente",
+    happened_on: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
+    channel: stage === "postulacion" ? text("channel") : null,
+    with_whom: text("with_whom"),
+    requested: form.getAll("requested").map(String).filter((r) => validRequests.has(r)),
+    qa,
+    self_rating: rating >= 1 && rating <= 5 ? rating : null,
+    feedback_received: text("feedback_received"),
+    notes: text("notes"),
+  };
+  const { error } = stepId
+    ? await db.from("process_steps").update(row).eq("id", stepId)
+    : await db.from("process_steps").insert({ ...row, user_id: user.id });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/oferta/${offerId}`);
+  revalidatePath("/analisis");
+}
+
+export async function deleteStep(offerId: string, stepId: string) {
+  const { db } = await requireUser();
+  await db.from("process_steps").delete().eq("id", stepId);
+  revalidatePath(`/oferta/${offerId}`);
+  revalidatePath("/analisis");
+}
+
+/** La IA revisa tus respuestas de una etapa contra la oferta y tu CV. */
+export async function reviewStep(offerId: string, stepId: string) {
+  const { db } = await requireUser();
+  const [{ data: step }, { data: offer }] = await Promise.all([
+    db.from("process_steps").select("*").eq("id", stepId).single(),
+    db.from("offers").select("*").eq("id", offerId).single(),
+  ]);
+  if (!step || !offer) throw new Error("No encontré la etapa");
+  const cvId = offer.applied_cv_id ?? offer.best_cv_id;
+  const { data: cv } = cvId ? await db.from("cvs").select("name,content").eq("id", cvId).maybeSingle() : { data: null };
+  const feedback = await reviewAnswers(step, offer, cv);
+  await db.from("process_steps").update({ ai_feedback: feedback, ai_feedback_at: new Date().toISOString() }).eq("id", stepId);
+  revalidatePath(`/oferta/${offerId}`);
+}
+
+export type PatternState = { result?: PatternReport; error?: string };
+
+/** La IA busca patrones en todas tus etapas registradas. */
+export async function analyzePatterns(_: PatternState): Promise<PatternState> {
+  const { db } = await requireUser();
+  const [{ data: steps }, { data: offers }] = await Promise.all([
+    db.from("process_steps").select("*").order("happened_on", { ascending: true }),
+    db.from("offers").select("id,title,company,status,score,source,applied_cv_id,best_cv_id").neq("status", "nueva"),
+  ]);
+  if (!steps?.length) return { error: "Primero registra algunas etapas en tus ofertas." };
+  try {
+    return { result: await findPatterns(steps, offers ?? []) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}

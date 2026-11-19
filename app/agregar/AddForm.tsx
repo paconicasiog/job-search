@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { addOffer, type FormState } from "../actions";
 import { SubmitButton } from "@/components/SubmitButton";
 
-export function AddForm() {
+export function AddForm({ companies = [] }: { companies?: string[] }) {
   const [state, action] = useActionState<FormState, FormData>(addOffer, {});
   return (
     <form action={action}>
@@ -19,7 +19,12 @@ export function AddForm() {
         <label htmlFor="title">Puesto</label>
         <input id="title" name="title" placeholder="Head of Data" />
         <label htmlFor="company">Empresa</label>
-        <input id="company" name="company" />
+        <input id="company" name="company" list="companies" autoComplete="off" />
+        <datalist id="companies">
+          {companies.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
         <label htmlFor="location">Ubicación</label>
         <input id="location" name="location" placeholder="CDMX, híbrido" />
       </details>

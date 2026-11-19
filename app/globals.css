@@ -129,3 +129,26 @@ details > summary { cursor: pointer; color: var(--muted); padding: 8px 0; }
 .statusbar button { min-height: 34px; padding: 4px 10px; font-size: 13px; }
 .statusbar button.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 .empty { text-align: center; padding: 32px 12px; color: var(--muted); }
+
+/* Proceso */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.checks { display: grid; grid-template-columns: 1fr; gap: 2px; }
+@media (min-width: 600px) { .checks { grid-template-columns: 1fr 1fr; } }
+label.check { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 6px 0; color: var(--text); font-size: 14px; }
+label.check input { width: auto; margin-top: 3px; }
+.qa { border-left: 3px solid var(--border); padding-left: 10px; margin-top: 10px; }
+.qa textarea { min-height: 80px; margin-top: 6px; }
+button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; min-height: 0; }
+.qablock { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.qablock p { margin: 0 0 4px; white-space: pre-wrap; }
+.aifb { background: var(--accent-bg); border-radius: 10px; padding: 12px; margin-top: 10px; }
+.aifb .qablock { border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+.stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.stat div { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 12px; color: var(--muted); }
+.stat b { display: block; font-size: 22px; color: var(--text); }
+table.t { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--surface); border-radius: 10px; overflow: hidden; }
+table.t th, table.t td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+table.t th { font-size: 12px; color: var(--muted); font-weight: 500; }
+table.t td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; min-width: 60px; }
+.bar i { display: block; height: 100%; background: var(--accent); }

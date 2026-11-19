@@ -81,3 +81,126 @@ export interface Offer extends RawOffer {
   created_at: string;
   updated_at: string;
 }
+
+// ------------------------------------------------------------------
+// Proceso de cada postulación (para analizar qué funciona)
+// ------------------------------------------------------------------
+
+export const STAGES = [
+  "postulacion",
+  "filtro_rh",
+  "entrevista_rh",
+  "entrevista_tecnica",
+  "caso",
+  "entrevista_final",
+  "otro",
+] as const;
+export type Stage = (typeof STAGES)[number];
+
+export const STAGE_LABEL: Record<Stage, string> = {
+  postulacion: "Postulación",
+  filtro_rh: "Filtro / llamada de RH",
+  entrevista_rh: "Entrevista con reclutador",
+  entrevista_tecnica: "Entrevista técnica",
+  caso: "Caso práctico / prueba",
+  entrevista_final: "Entrevista final / hiring manager",
+  otro: "Otra etapa",
+};
+
+/** Lo que te pidieron en esa etapa. */
+export const REQUESTS = [
+  ["video", "Video de presentación"],
+  ["carta", "Carta de presentación"],
+  ["preguntas_escritas", "Preguntas escritas en el formulario"],
+  ["ejemplos_star", "Ejemplos de experiencia (“cuéntame de una vez que…”)"],
+  ["salario", "Expectativa salarial"],
+  ["prueba_tecnica", "Prueba técnica (SQL, Excel, Python, Power BI…)"],
+  ["caso", "Caso de negocio / presentación"],
+  ["psicometrico", "Test psicométrico o de lógica"],
+  ["ingles", "Evaluación o entrevista en inglés"],
+  ["portafolio", "Portafolio / ejemplos de trabajo"],
+  ["referencias", "Referencias"],
+] as const;
+export type RequestKey = (typeof REQUESTS)[number][0];
+export const REQUEST_LABEL = Object.fromEntries(REQUESTS) as Record<RequestKey, string>;
+
+export const CHANNELS = [
+  ["easy_apply", "Easy Apply / un clic"],
+  ["portal", "Portal de la empresa (ATS)"],
+  ["referido", "Referido"],
+  ["correo", "Correo / mensaje directo"],
+  ["otro", "Otro"],
+] as const;
+
+export const RESULTS = ["pendiente", "avance", "rechazo", "sin_respuesta"] as const;
+export type StepResult = (typeof RESULTS)[number];
+export const RESULT_LABEL: Record<StepResult, string> = {
+  pendiente: "Esperando respuesta",
+  avance: "Avancé",
+  rechazo: "Me rechazaron",
+  sin_respuesta: "Nunca respondieron",
+};
+
+export interface QA {
+  q: string;
+  a: string;
+}
+
+/** Tipo de pregunta (lo asigna la IA al revisar; sirve para el dashboard). */
+export const QUESTION_CATEGORIES = [
+  "conductual",
+  "tecnica",
+  "caso",
+  "experiencia",
+  "motivacion",
+  "liderazgo",
+  "salario",
+  "logistica",
+  "otra",
+] as const;
+export type QuestionCategory = (typeof QUESTION_CATEGORIES)[number];
+export const CATEGORY_LABEL: Record<QuestionCategory, string> = {
+  conductual: "Conductual (STAR)",
+  tecnica: "Técnica",
+  caso: "Caso / problema",
+  experiencia: "Sobre tu experiencia / CV",
+  motivacion: "Motivación / por qué aquí",
+  liderazgo: "Liderazgo / equipos",
+  salario: "Salario / condiciones",
+  logistica: "Logística (horario, ubicación…)",
+  otra: "Otra",
+};
+
+export interface AnswerReview {
+  question: string;
+  category: QuestionCategory;
+  verdict: "fuerte" | "aceptable" | "débil";
+  feedback: string;
+  tip: string;
+}
+
+export interface StepFeedback {
+  overall: string;
+  answers: AnswerReview[];
+  likely_issues: string[];
+  next_time: string[];
+}
+
+export interface ProcessStep {
+  id: string;
+  user_id: string;
+  offer_id: string;
+  stage: Stage;
+  happened_on: string | null;
+  channel: string | null;
+  with_whom: string | null;
+  requested: RequestKey[];
+  qa: QA[];
+  self_rating: number | null;
+  result: StepResult;
+  feedback_received: string | null;
+  notes: string | null;
+  ai_feedback: StepFeedback | null;
+  ai_feedback_at: string | null;
+  created_at: string;
+}
