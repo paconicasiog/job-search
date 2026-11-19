@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cleanCompany, enrichFields } from "@/lib/enrich";
 import { embedCv, scoreOffer } from "@/lib/scoring";
 import { isAllowed, requireUser, serverClient } from "@/lib/supabase/server";
 import { dedupeKey, htmlToText } from "@/lib/text";
@@ -117,6 +118,7 @@ export async function saveDetails(id: string, form: FormData) {
     Object.assign(update, {
       title,
       company: text("company"),
+      company_clean: cleanCompany(text("company")),
       location: text("location"),
       url,
       salary: text("salary"),
@@ -229,6 +231,10 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
     .select("id")
     .single();
   if (error) return { error: error.message };
+  // Datos normalizados (si falla, la búsqueda diaria los completa después)
+  try {
+    await db.from("offers").update(await enrichFields(offer)).eq("id", data.id);
+  } catch {}
   revalidatePath("/", "layout");
   redirect(`/oferta/${data.id}`);
 }

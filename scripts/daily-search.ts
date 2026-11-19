@@ -7,6 +7,7 @@
 import { config } from "../lib/config";
 import { matchRole, prefilterLocation } from "../lib/filters";
 import { scoreOffer } from "../lib/scoring";
+import { enrichMissing } from "../lib/enrich";
 import { adzunaEnabled, searchAdzuna } from "../lib/sources/adzuna";
 import { searchDynamite, searchWeWorkRemotely, searchWorkable, searchWorkingNomads } from "../lib/sources/boards";
 import { jsearchEnabled, searchJSearch } from "../lib/sources/jsearch";
@@ -242,6 +243,10 @@ async function main() {
     await db.from("offers").update(scored).eq("id", o.id);
     console.log(`  reintento ${typeof scored.score === "number" ? scored.score : "–"} ${o.title}`);
   }
+
+  // Datos normalizados (país, ciudad, seniority, industria, sueldo…) para filtros y dashboard
+  console.log("\nCompletando datos de las ofertas:");
+  await enrichMissing(db, userId, 80);
 
   // Ofertas sin decidir o por aplicar cuya fecha límite ya pasó → cerrada
   const today = new Date().toISOString().slice(0, 10);

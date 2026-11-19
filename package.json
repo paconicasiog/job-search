@@ -11,7 +11,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "search": "node --env-file-if-exists=.env.local --import tsx scripts/daily-search.ts"
+    "search": "node --env-file-if-exists=.env.local --import tsx scripts/daily-search.ts",
+    "enrich": "node --env-file-if-exists=.env.local --import tsx scripts/enrich.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
