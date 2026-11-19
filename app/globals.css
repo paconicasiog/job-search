@@ -153,3 +153,18 @@ table.t td.n { text-align: right; font-variant-numeric: tabular-nums; white-spac
 .bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; min-width: 60px; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .three { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+
+/* Buscador y filtros */
+.filterbar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; margin: 12px 0; }
+.filterbar input[type="search"] { flex: 1; min-width: 0; }
+.filterbar > .row > button { white-space: nowrap; }
+.filterbar button.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.filtergrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+@media (min-width: 600px) { .filtergrid { grid-template-columns: repeat(3, 1fr); } }
+.filtergrid label, label.sort { margin: 0; font-size: 12px; }
+.filtergrid select { margin-top: 2px; padding: 7px 9px; }
+label.sort { display: flex; align-items: center; gap: 6px; }
+label.sort select { width: auto; padding: 4px 8px; font-size: 13px; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.chips a { white-space: nowrap; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.chips a.on { background: var(--accent); border-color: var(--accent); color: #fff; }

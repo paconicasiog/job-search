@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { FilterBar } from "@/components/FilterBar";
 import { Shell } from "@/components/Shell";
 import { SOURCE_LABEL, Score, daysSince, daysUntil } from "@/components/ui";
+import { matchesText, optionsFrom, param, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
 import { requireUser } from "@/lib/supabase/server";
 import { STATUS_LABEL, type Offer, type Status } from "@/lib/types";
 
@@ -11,7 +13,23 @@ const ACTIVE: Status[] = ["entrevista", "oferta", "aplicada", "por_aplicar"];
 const CLOSED: Status[] = ["rechazada", "cerrada", "descartada"];
 const FOLLOW_UP_DAYS = 10;
 
-function Row({ o, cvName }: { o: Offer; cvName?: string }) {
+const VIEWS: [string, string, Status[]][] = [
+  ["", "Activas", ACTIVE],
+  ["por_aplicar", "Por aplicar", ["por_aplicar"]],
+  ["aplicada", "Aplicadas", ["aplicada"]],
+  ["entrevista", "Entrevista", ["entrevista"]],
+  ["oferta", "Oferta", ["oferta"]],
+  ["cerradas", "Cerradas", CLOSED],
+  ["todas", "Todas", [...ACTIVE, ...CLOSED]],
+];
+
+const needsFollowUp = (o: Offer) => o.status === "aplicada" && (daysSince(o.status_changed_at) ?? 0) >= FOLLOW_UP_DAYS;
+const closingSoon = (o: Offer) => {
+  const d = daysUntil(o.deadline);
+  return o.status === "por_aplicar" && d !== null && d >= 0 && d <= 7;
+};
+
+function Row({ o, cvName, role, steps }: { o: Offer; cvName?: string; role: string; steps: number }) {
   const quiet = daysSince(o.status_changed_at) ?? 0;
   const left = daysUntil(o.deadline);
   return (
@@ -20,14 +38,14 @@ function Row({ o, cvName }: { o: Offer; cvName?: string }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <b>{o.company ?? "Empresa no indicada"}</b> <span className="muted">· {o.title}</span>
         <div className="row small" style={{ marginTop: 2 }}>
-          {o.status === "aplicada" && o.applied_at && <span className="muted">aplicaste el {o.applied_at}</span>}
-          {o.status === "aplicada" && quiet >= FOLLOW_UP_DAYS && (
-            <span className="pill warn">{quiet} días sin respuesta · manda seguimiento</span>
+          {o.applied_at && ["aplicada", "entrevista", "oferta", "rechazada"].includes(o.status) && (
+            <span className="muted">aplicaste el {o.applied_at}</span>
           )}
-          {o.status === "por_aplicar" && left !== null && left >= 0 && left <= 7 && (
-            <span className="pill bad">cierra en {left} d</span>
-          )}
-          {cvName && <span className="pill accent">{cvName}</span>}
+          {needsFollowUp(o) && <span className="pill warn">{quiet} días sin respuesta · manda seguimiento</span>}
+          {o.status === "por_aplicar" && left !== null && left >= 0 && left <= 7 && <span className="pill bad">cierra en {left} d</span>}
+          {steps > 0 && <span className="pill">{steps} etapa{steps > 1 ? "s" : ""}</span>}
+          <span className="pill accent">{role}</span>
+          {cvName && <span className="pill">{cvName}</span>}
           <span className="muted">· {SOURCE_LABEL[o.source]}</span>
         </div>
       </div>
@@ -35,64 +53,150 @@ function Row({ o, cvName }: { o: Offer; cvName?: string }) {
   );
 }
 
-export default async function Seguimiento() {
+export default async function Seguimiento({ searchParams }: { searchParams: Promise<Params> }) {
+  const sp = await searchParams;
   const { db } = await requireUser();
-  const [{ data }, { data: cvs }] = await Promise.all([
-    db.from("offers").select("*").neq("status", "nueva").order("status_changed_at", { ascending: false }).limit(500),
+  const [{ data }, { data: cvs }, { data: steps }] = await Promise.all([
+    db.from("offers").select("*").neq("status", "nueva").limit(1000),
     db.from("cvs").select("id,name"),
+    db.from("process_steps").select("offer_id"),
   ]);
   const offers = (data ?? []) as Offer[];
   const cvName = new Map((cvs ?? []).map((c) => [c.id as string, c.name as string]));
-  const by = (s: Status) => offers.filter((o) => o.status === s);
+  const stepCount = new Map<string, number>();
+  for (const s of steps ?? []) stepCount.set(s.offer_id, (stepCount.get(s.offer_id) ?? 0) + 1);
+  const role = new Map(offers.map((o) => [o.id, roleOf(o)]));
+  const cvOf = (o: Offer) => o.applied_cv_id ?? o.best_cv_id;
+
+  const estado = param(sp, "estado");
+  const view = VIEWS.find(([k]) => k === estado) ?? VIEWS[0];
+  const f = {
+    q: param(sp, "q"),
+    rol: param(sp, "rol"),
+    fuente: param(sp, "fuente"),
+    cv: param(sp, "cv"),
+    alerta: param(sp, "alerta"),
+    orden: param(sp, "orden") || "movimiento",
+  };
+  const inView = offers.filter((o) => view[2].includes(o.status));
+  const pass = (o: Offer) =>
+    matchesText(o, f.q, role.get(o.id)) &&
+    (!f.rol || role.get(o.id) === f.rol) &&
+    (!f.fuente || o.source === f.fuente) &&
+    (!f.cv || cvOf(o) === f.cv) &&
+    (!f.alerta ||
+      (f.alerta === "seguimiento" && needsFollowUp(o)) ||
+      (f.alerta === "cierra" && closingSoon(o)) ||
+      (f.alerta === "sin_etapas" && ["aplicada", "entrevista"].includes(o.status) && !stepCount.get(o.id)) ||
+      (f.alerta === "sin_cv" && ["aplicada", "entrevista", "oferta", "rechazada"].includes(o.status) && !o.applied_cv_id));
+  const list = sortOffers(inView.filter(pass), f.orden);
 
   const applied = offers.filter((o) => ["aplicada", "entrevista", "oferta", "rechazada"].includes(o.status)).length;
   const interviews = offers.filter((o) => ["entrevista", "oferta"].includes(o.status)).length;
+  const followUps = offers.filter(needsFollowUp).length;
+  const closing = offers.filter(closingSoon).length;
+
+  const href = (k: string) => {
+    const next = new URLSearchParams();
+    for (const [key, v] of Object.entries(sp)) if (key !== "estado" && typeof v === "string" && v) next.set(key, v);
+    if (k) next.set("estado", k);
+    const qs = next.toString();
+    return qs ? `/seguimiento?${qs}` : "/seguimiento";
+  };
+  const count = (st: Status[]) => offers.filter((o) => st.includes(o.status)).length;
 
   return (
     <Shell>
       <h1>Seguimiento</h1>
       <p className="muted small">
-        {applied} postulaciones · {interviews} en entrevista u oferta · {by("por_aplicar").length} por aplicar
+        {applied} postulaciones · {interviews} en entrevista u oferta · {count(["por_aplicar"])} por aplicar
       </p>
-
-      {ACTIVE.map((s) => {
-        const list = by(s);
-        if (!list.length) return null;
-        return (
-          <section key={s}>
-            <h2>
-              {STATUS_LABEL[s]} ({list.length})
-            </h2>
-            {list.map((o) => (
-              <Row key={o.id} o={o} cvName={cvName.get(o.applied_cv_id ?? o.best_cv_id ?? "")} />
-            ))}
-          </section>
-        );
-      })}
-
-      {offers.filter((o) => ACTIVE.includes(o.status)).length === 0 && (
-        <div className="empty">
-          <p>Todavía no hay nada en seguimiento.</p>
-          <p className="small">
-            Marca “Hace sentido” en la <Link href="/bandeja">bandeja</Link> o <Link href="/agregar">agrega una oferta</Link>.
-          </p>
+      {(followUps > 0 || closing > 0) && (
+        <div className="row small" style={{ marginTop: 4 }}>
+          {followUps > 0 && (
+            <Link className="pill warn" href="/seguimiento?estado=aplicada&alerta=seguimiento">
+              {followUps} necesitan seguimiento →
+            </Link>
+          )}
+          {closing > 0 && (
+            <Link className="pill bad" href="/seguimiento?estado=por_aplicar&alerta=cierra">
+              {closing} cierran esta semana →
+            </Link>
+          )}
         </div>
       )}
 
-      {CLOSED.map((s) => {
-        const list = by(s);
-        if (!list.length) return null;
-        return (
-          <details key={s}>
-            <summary>
-              {STATUS_LABEL[s]} ({list.length})
-            </summary>
-            {list.map((o) => (
-              <Row key={o.id} o={o} />
-            ))}
-          </details>
-        );
-      })}
+      <nav className="chips" style={{ marginTop: 12 }}>
+        {VIEWS.map(([k, label, st]) => (
+          <Link key={k || "activas"} href={href(k)} className={view[0] === k ? "on" : ""} scroll={false}>
+            {label} ({count(st)})
+          </Link>
+        ))}
+      </nav>
+
+      <FilterBar
+        shown={list.length}
+        total={inView.length}
+        placeholder="Buscar empresa, puesto, notas…"
+        filters={[
+          {
+            name: "alerta",
+            label: "Pendientes",
+            options: [
+              ["", "Todas"],
+              ["seguimiento", `Sin respuesta ${FOLLOW_UP_DAYS}+ días`],
+              ["cierra", "Cierran en 7 días"],
+              ["sin_etapas", "Sin etapas registradas"],
+              ["sin_cv", "Sin CV registrado"],
+            ],
+          },
+          { name: "rol", label: "Rol", options: [["", "Todos"], ...optionsFrom(inView, (o) => role.get(o.id) ?? null)] },
+          { name: "cv", label: "CV", options: [["", "Todos"], ...optionsFrom(inView, cvOf, (v) => cvName.get(v) ?? "CV")] },
+          { name: "fuente", label: "Portal", options: [["", "Todos"], ...optionsFrom(inView, (o) => o.source, (v) => SOURCE_LABEL[v] ?? v)] },
+        ]}
+        sorts={[
+          ["movimiento", "Último movimiento"],
+          ["score", "Mejor match"],
+          ["aplicada", "Fecha de aplicación"],
+          ["cierre", "Fecha límite"],
+          ["empresa", "Empresa (A–Z)"],
+        ]}
+      />
+
+      {list.length === 0 ? (
+        <div className="empty">
+          {offers.length === 0 ? (
+            <>
+              <p>Todavía no hay nada en seguimiento.</p>
+              <p className="small">
+                Marca “Hace sentido” en la <Link href="/bandeja">bandeja</Link> o <Link href="/agregar">agrega una oferta</Link>.
+              </p>
+            </>
+          ) : (
+            <p>Nada coincide con esta vista.</p>
+          )}
+        </div>
+      ) : view[2].length > 1 && f.orden === "movimiento" ? (
+        // Agrupado por estado cuando la vista tiene varios estados
+        view[2].map((s) => {
+          const group = list.filter((o) => o.status === s);
+          if (!group.length) return null;
+          return (
+            <section key={s}>
+              <h2>
+                {STATUS_LABEL[s]} ({group.length})
+              </h2>
+              {group.map((o) => (
+                <Row key={o.id} o={o} role={role.get(o.id) ?? "Otro"} steps={stepCount.get(o.id) ?? 0} cvName={cvName.get(o.applied_cv_id ?? o.best_cv_id ?? "")} />
+              ))}
+            </section>
+          );
+        })
+      ) : (
+        list.map((o) => (
+          <Row key={o.id} o={o} role={role.get(o.id) ?? "Otro"} steps={stepCount.get(o.id) ?? 0} cvName={cvName.get(o.applied_cv_id ?? o.best_cv_id ?? "")} />
+        ))
+      )}
     </Shell>
   );
 }

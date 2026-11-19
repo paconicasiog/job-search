@@ -374,3 +374,16 @@ export async function analyzePatterns(_: PatternState): Promise<PatternState> {
     return { error: e instanceof Error ? e.message : String(e) };
   }
 }
+
+/** Descarta de un jalón las ofertas de la bandeja que se están mostrando con el filtro actual. */
+export async function discardMany(form: FormData) {
+  const { db } = await requireUser();
+  const ids = String(form.get("ids") || "")
+    .split(",")
+    .filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+    .slice(0, 300);
+  if (!ids.length) return;
+  const { error } = await db.from("offers").update({ status: "descartada" }).in("id", ids).eq("status", "nueva");
+  if (error) throw new Error(error.message);
+  revalidatePath("/", "layout");
+}
