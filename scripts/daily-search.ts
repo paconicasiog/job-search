@@ -17,6 +17,8 @@ import { dedupeKey } from "../lib/text";
 import type { RawOffer, Source } from "../lib/types";
 
 const DRY = process.argv.includes("--dry");
+// En los horarios de respaldo: no repetir si ya hubo una búsqueda completa en las últimas 18 h.
+const ONCE_A_DAY = process.argv.includes("--once-a-day");
 const S = config.search;
 
 type Found = RawOffer & { deadline?: string | null; role: string; key: string };
@@ -158,6 +160,19 @@ function filterAndDedupe(raw: RawOffer[]) {
 
 async function main() {
   const started = Date.now();
+  if (ONCE_A_DAY && !DRY && process.env.OWNER_USER_ID) {
+    const since = new Date(Date.now() - 18 * 3600 * 1000).toISOString();
+    const { data } = await adminClient()
+      .from("search_runs")
+      .select("finished_at")
+      .eq("user_id", process.env.OWNER_USER_ID)
+      .gte("finished_at", since)
+      .limit(1);
+    if (data?.length) {
+      console.log(`Ya hubo una búsqueda completa (${data[0].finished_at}); no se repite.`);
+      return;
+    }
+  }
   const stats: Stats = {};
   const raw = await collect(stats);
   const { offers, offRole, offLocation, tooOld, noDate } = filterAndDedupe(raw);

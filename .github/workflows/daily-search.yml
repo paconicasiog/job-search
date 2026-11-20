@@ -2,8 +2,11 @@ name: Búsqueda diaria de empleo
 
 on:
   schedule:
-    # 13:00 UTC = 7:00 am en Ciudad de México (UTC-6, sin horario de verano)
-    - cron: "0 13 * * *"
+    # GitHub retrasa (o salta) los horarios programados, sobre todo en punto.
+    # Principal 6:17 am CDMX (12:17 UTC) y dos respaldos; los respaldos no repiten si ya corrió.
+    - cron: "17 12 * * *"
+    - cron: "47 14 * * *"
+    - cron: "23 18 * * *"
   workflow_dispatch: {} # botón "Run workflow" para correrla a mano
 
 permissions:
@@ -24,7 +27,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run search
+      - run: npm run search -- ${{ github.event_name == 'schedule' && '--once-a-day' || '' }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
