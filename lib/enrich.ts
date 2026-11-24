@@ -17,6 +17,21 @@ export function cleanCompany(name: string | null): string | null {
   return s || name.trim();
 }
 
+const CDMX = [
+  "álvaro obregón", "alvaro obregon", "azcapotzalco", "benito juárez", "benito juarez", "coyoacán", "coyoacan",
+  "cuajimalpa", "cuajimalpa de morelos", "cuauhtémoc", "cuauhtemoc", "gustavo a. madero", "iztacalco", "iztapalapa",
+  "la magdalena contreras", "magdalena contreras", "miguel hidalgo", "milpa alta", "tláhuac", "tlahuac", "tlalpan",
+  "venustiano carranza", "xochimilco", "cdmx", "ciudad de mexico", "mexico city", "área metropolitana de ciudad de méxico",
+  "area metropolitana de ciudad de mexico", "zona metropolitana del valle de méxico",
+];
+
+/** Unifica alcaldías y variantes de la Ciudad de México en "Ciudad de México". */
+export function cleanCity(city: string | null): string | null {
+  const c = city?.trim();
+  if (!c) return null;
+  return CDMX.includes(c.toLowerCase()) ? "Ciudad de México" : c;
+}
+
 export interface OfferFacts {
   country: string | null;
   state: string | null;
@@ -92,6 +107,7 @@ export async function enrichFields(o: Parameters<typeof extractFacts>[0]): Promi
   const f = await extractFacts(o);
   const { work_mode, ...rest } = f;
   if (rest.country && /^(latam|latinoam[eé]rica|latin america|am[eé]rica latina)$/i.test(rest.country.trim())) rest.country = "LATAM";
+  rest.city = cleanCity(rest.city);
   const out: Record<string, unknown> = { ...rest, company_clean: cleanCompany(o.company), enriched_at: new Date().toISOString() };
   if (o.work_mode) out.work_mode_source = "portal";
   else if (work_mode) Object.assign(out, { work_mode, work_mode_source: "ia" });

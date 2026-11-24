@@ -26,10 +26,34 @@ export function inScoreRange(o: Offer, min: string): boolean {
   return (o.score ?? -1) >= Number(min);
 }
 
-export function postedWithin(o: Offer, days: string): boolean {
-  if (!days) return true;
-  if (!o.posted_at) return false;
-  return (Date.now() - new Date(o.posted_at).getTime()) / 86400000 <= Number(days);
+/** Día (YYYY-MM-DD) en hora de Ciudad de México. */
+const mxDay = (iso: string) =>
+  iso.length === 10 ? iso : new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+
+/** Opciones de los filtros de fecha. "rango" abre Desde/Hasta. */
+export const DATE_PRESETS = (missing?: string): [string, string][] => [
+  ["", "Cuando sea"],
+  ["0", "Hoy"],
+  ["1", "Desde ayer"],
+  ["3", "Últimos 3 días"],
+  ["7", "Última semana"],
+  ["14", "Últimas 2 semanas"],
+  ["30", "Último mes"],
+  ["rango", "Elegir fechas…"],
+  ...(missing ? ([["sin", missing]] as [string, string][]) : []),
+];
+
+/** ¿La fecha cae en el filtro? value: días hacia atrás, "sin" (sin fecha) o "rango" (desde/hasta, incluidos). */
+export function inDateFilter(date: string | null | undefined, value: string, from = "", to = ""): boolean {
+  if (!value) return true;
+  if (value === "sin") return !date;
+  if (!date) return false;
+  const day = mxDay(date);
+  if (value === "rango") return (!from || day >= from) && (!to || day <= to);
+  const today = mxDay(new Date().toISOString());
+  const start = new Date(today + "T12:00:00Z");
+  start.setUTCDate(start.getUTCDate() - Number(value));
+  return day >= start.toISOString().slice(0, 10);
 }
 
 /** Opciones a partir de los datos (solo las que existen), con conteo. */
@@ -49,6 +73,7 @@ export function sortOffers(list: Offer[], orden: string): Offer[] {
     score: (a: Offer, b: Offer) => (b.score ?? -1) - (a.score ?? -1),
     recientes: (a: Offer, b: Offer) => (b.posted_at ?? b.created_at).localeCompare(a.posted_at ?? a.created_at),
     agregadas: (a: Offer, b: Offer) => b.created_at.localeCompare(a.created_at),
+    publicacion: (a: Offer, b: Offer) => (b.posted_at ?? "").localeCompare(a.posted_at ?? ""),
     empresa: (a: Offer, b: Offer) => (a.company ?? "~").localeCompare(b.company ?? "~", "es"),
     movimiento: (a: Offer, b: Offer) => b.status_changed_at.localeCompare(a.status_changed_at),
     aplicada: (a: Offer, b: Offer) => (b.applied_at ?? "").localeCompare(a.applied_at ?? ""),

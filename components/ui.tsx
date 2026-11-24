@@ -45,14 +45,38 @@ export function ago(iso: string | null): string {
   return `hace ${d} días`;
 }
 
+/** "20 nov" (o "20 nov 2025" si es de otro año). Acepta fecha o timestamp. */
+export function fmtDay(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso.length === 10 ? iso + "T12:00:00" : iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("es-MX", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }), timeZone: "America/Mexico_City" }).replace(".", "");
+}
+
+/** Publicada (en el portal) y guardada (cuando entró a tu app). */
+export function OfferDates({ o }: { o: Offer }) {
+  return (
+    <>
+      {o.posted_at ? (
+        <span className="pill" title={`Publicada el ${o.posted_at}`}>publicada {fmtDay(o.posted_at)} · {ago(o.posted_at)}</span>
+      ) : (
+        <span className="pill warn">publicación sin fecha</span>
+      )}
+      <span className="pill" title={`Guardada el ${new Date(o.created_at).toLocaleString("es-MX", { timeZone: "America/Mexico_City" })}`}>
+        guardada {fmtDay(o.created_at)}
+      </span>
+    </>
+  );
+}
+
 export function OfferMeta({ o }: { o: Offer }) {
   const left = daysUntil(o.deadline);
   return (
     <div className="row small muted" style={{ marginTop: 4 }}>
       <span>{o.company ?? "Empresa no indicada"}</span>
-      {o.location && <span>· {o.location}</span>}
+      {(o.city || o.location) && <span>· {o.city && o.location && !o.location.toLowerCase().includes(o.city.toLowerCase().slice(0, 6)) ? `${o.city} (${o.location})` : o.location || o.city}</span>}
       {o.work_mode && <span className="pill">{MODE[o.work_mode]}</span>}
-      {o.posted_at ? <span className="pill">publicada {ago(o.posted_at)}</span> : o.source !== "manual" && <span className="pill warn">fecha desconocida</span>}
+      <OfferDates o={o} />
       {left !== null && left >= 0 && left <= 7 && <span className="pill bad">cierra en {left} d</span>}
     </div>
   );
@@ -91,7 +115,10 @@ export function BestCv({ o, detail }: { o: Offer; detail?: boolean }) {
 export function SourceLinks({ o, showDetail = true }: { o: Offer; showDetail?: boolean }) {
   return (
     <div className="row small" style={{ marginTop: 10, gap: 14 }}>
-      <span className="muted">Encontrada en {SOURCE_LABEL[o.source]}</span>
+      <span className="muted">
+        {o.origin ? `De ${o.origin}` : "Origen sin indicar"}
+        {o.source !== "manual" && SOURCE_LABEL[o.source] !== o.origin ? ` · encontrada vía ${SOURCE_LABEL[o.source]}` : o.source === "manual" ? " · agregada por ti" : ""}
+      </span>
       {o.url && (
         <a href={o.url} target="_blank" rel="noopener noreferrer nofollow">
           Ver publicación original ↗

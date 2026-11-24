@@ -1,5 +1,6 @@
 import type { RawOffer } from "../types";
 import { toIsoDate } from "../text";
+import { originFor } from "../origin";
 
 // JSearch (RapidAPI) agrega Google for Jobs: LinkedIn, Indeed, OCC, Glassdoor, sitios de empresas...
 // Plan gratis ≈ 200 peticiones al mes → por defecto 5 consultas al día. Requiere RAPIDAPI_KEY.
@@ -8,6 +9,7 @@ interface JSearchJob {
   job_id: string;
   job_title: string;
   employer_name?: string;
+  job_publisher?: string | null;
   job_apply_link?: string;
   job_description?: string;
   job_is_remote?: boolean;
@@ -62,6 +64,7 @@ export async function searchJSearch(query: string, maxAgeDays: number): Promise<
       salary,
       description: j.job_description ?? null,
       description_partial: false,
+      origin: originFor({ source: "jsearch", url: j.job_apply_link ?? null, publisher: j.job_publisher }),
       deadline: toIsoDate(j.job_offer_expiration_datetime_utc),
     };
   });

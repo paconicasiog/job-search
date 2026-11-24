@@ -5,7 +5,7 @@ import { FilterBar } from "@/components/FilterBar";
 import { Shell } from "@/components/Shell";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BestCv, GatePill, OfferMeta, SOURCE_LABEL, Score, SourceLinks, ago } from "@/components/ui";
-import { inScoreRange, matchesText, optionsFrom, param, postedWithin, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
+import { DATE_PRESETS, inDateFilter, inScoreRange, matchesText, optionsFrom, param, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
 import { requireUser } from "@/lib/supabase/server";
 import type { Offer } from "@/lib/types";
 
@@ -74,7 +74,14 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
     modo: param(sp, "modo"),
     min: param(sp, "min"),
     cv: param(sp, "cv"),
-    dias: param(sp, "dias"),
+    publicada: param(sp, "publicada"),
+    pub_desde: param(sp, "pub_desde"),
+    pub_hasta: param(sp, "pub_hasta"),
+    guardada: param(sp, "guardada"),
+    guar_desde: param(sp, "guar_desde"),
+    guar_hasta: param(sp, "guar_hasta"),
+    ciudad: param(sp, "ciudad"),
+    origen: param(sp, "origen"),
     orden: param(sp, "orden") || "score",
   };
   const pass = (o: Offer) =>
@@ -84,7 +91,10 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
     (!f.modo || (f.modo === "sin" ? !o.work_mode : o.work_mode === f.modo)) &&
     inScoreRange(o, f.min) &&
     (!f.cv || o.best_cv_id === f.cv) &&
-    postedWithin(o, f.dias);
+    (!f.ciudad || (f.ciudad === "sin" ? !o.city : o.city === f.ciudad)) &&
+    (!f.origen || (f.origen === "sin" ? !o.origin : o.origin === f.origen)) &&
+    inDateFilter(o.posted_at, f.publicada, f.pub_desde, f.pub_hasta) &&
+    inDateFilter(o.created_at, f.guardada, f.guar_desde, f.guar_hasta);
 
   const visible = all.filter((o) => !blocked(o));
   const inbox = sortOffers(visible.filter(pass), f.orden);
@@ -122,19 +132,18 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
             label: "Match",
             options: [["", "Cualquiera"], ["75", "75 o más"], ["60", "60 o más"], ["sin", "Sin puntaje"]],
           },
-          {
-            name: "dias",
-            label: "Publicada",
-            options: [["", "Cuando sea"], ["1", "Últimas 24 h"], ["3", "Últimos 3 días"], ["7", "Última semana"]],
-          },
+          { name: "publicada", label: "Publicada", options: DATE_PRESETS("Sin fecha de publicación"), range: ["pub_desde", "pub_hasta"] },
+          { name: "guardada", label: "Guardada", options: DATE_PRESETS(), range: ["guar_desde", "guar_hasta"] },
+          { name: "ciudad", label: "Ciudad", options: [["", "Todas"], ...optionsFrom(visible, (o) => o.city ?? "sin", (v) => (v === "sin" ? "Sin ciudad" : v))] },
+          { name: "origen", label: "Dónde salió", options: [["", "Todos"], ...optionsFrom(visible, (o) => o.origin ?? "sin", (v) => (v === "sin" ? "Sin indicar" : v))] },
           { name: "modo", label: "Modalidad", options: [["", "Todas"], ...optionsFrom(visible, (o) => o.work_mode ?? "sin", (v) => MODE_LABEL[v] ?? "Sin indicar")] },
-          { name: "fuente", label: "Portal", options: [["", "Todos"], ...optionsFrom(visible, (o) => o.source, (v) => SOURCE_LABEL[v] ?? v)] },
+          { name: "fuente", label: "Buscador", options: [["", "Todos"], ...optionsFrom(visible, (o) => o.source, (v) => SOURCE_LABEL[v] ?? v)] },
           { name: "cv", label: "CV sugerido", options: [["", "Todos"], ...optionsFrom(visible, (o) => o.best_cv_id, (v) => cvName.get(v) ?? "CV")] },
         ]}
         sorts={[
           ["score", "Mejor match"],
-          ["recientes", "Más recientes"],
-          ["agregadas", "Recién llegadas"],
+          ["publicacion", "Publicadas recientemente"],
+          ["agregadas", "Guardadas recientemente"],
           ["empresa", "Empresa (A–Z)"],
         ]}
       />
@@ -146,7 +155,7 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
           ) : (
             <>
               <p>No hay ofertas por revisar.</p>
-              <p className="small">Llegan cada mañana a las 7:00. También puedes <Link href="/agregar">agregar una</Link>.</p>
+              <p className="small">Llegan cada mañana. También puedes <Link href="/agregar">agregar una</Link>.</p>
             </>
           )}
         </div>

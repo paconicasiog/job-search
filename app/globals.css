@@ -162,7 +162,9 @@ table.t td.n { text-align: right; font-variant-numeric: tabular-nums; white-spac
 .filtergrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 @media (min-width: 600px) { .filtergrid { grid-template-columns: repeat(3, 1fr); } }
 .filtergrid label, label.sort { margin: 0; font-size: 12px; }
-.filtergrid select { margin-top: 2px; padding: 7px 9px; }
+.filtergrid select, .filtergrid input { margin-top: 2px; padding: 7px 9px; }
+.filtergrid .wide { grid-column: 1 / -1; }
+.filtergrid .range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
 label.sort { display: flex; align-items: center; gap: 6px; }
 label.sort select { width: auto; padding: 4px 8px; font-size: 13px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }

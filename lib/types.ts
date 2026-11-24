@@ -46,6 +46,7 @@ export interface RawOffer {
   salary: string | null;
   description: string | null;
   description_partial: boolean;
+  origin?: string | null; // dónde estaba publicada (LinkedIn, OCC, página de la empresa…)
 }
 
 export interface CvMatch {
@@ -84,6 +85,9 @@ export interface Offer extends RawOffer {
   scoring_error: string | null;
   scored_at: string | null;
   created_at: string;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
   updated_at: string;
 }
 

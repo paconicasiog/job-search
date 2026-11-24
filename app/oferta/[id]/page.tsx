@@ -6,7 +6,9 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { BestCv, GatePill, OfferMeta, Score, SourceLinks } from "@/components/ui";
 import { ApplyQuestions } from "@/components/ApplyQuestions";
 import { Process } from "@/components/Process";
-import { companyNames } from "@/lib/companies";
+import { cityNames, companyNames, originNames } from "@/lib/companies";
+import { ORIGINS } from "@/lib/origin";
+import { PickOrAdd } from "@/components/PickOrAdd";
 import { requireUser } from "@/lib/supabase/server";
 import { APP_Q_LABEL, CHANNELS, STATUSES, STATUS_LABEL, type AppQA, type Offer, type ProcessStep } from "@/lib/types";
 
@@ -23,11 +25,13 @@ export default async function OfferPage({
   const { id } = await params;
   const { ya } = await searchParams;
   const { db } = await requireUser();
-  const [{ data }, { data: cvs }, stepsRes, companies] = await Promise.all([
+  const [{ data }, { data: cvs }, stepsRes, companies, cities, origins] = await Promise.all([
     db.from("offers").select("*").eq("id", id).maybeSingle(),
     db.from("cvs").select("id,name").order("name"),
     db.from("process_steps").select("*").eq("offer_id", id).order("happened_on", { ascending: true }).order("created_at"),
     companyNames(db),
+    cityNames(db),
+    originNames(db, ORIGINS),
   ]);
   // Tipos de pregunta que tú has creado antes (para autocompletar)
   const { data: qaHist } = await db.from("offers").select("application_qa").neq("application_qa", "[]").limit(1000);
@@ -117,7 +121,17 @@ export default async function OfferPage({
               <option key={c} value={c} />
             ))}
           </datalist>
-          <label htmlFor="location">Ubicación</label>
+          <div className="two">
+            <div>
+              <label htmlFor="city">Ciudad</label>
+              <PickOrAdd id="city" name="city" options={cities} defaultValue={o.city} addLabel="+ Agregar ciudad…" placeholder="p. ej. Mérida" />
+            </div>
+            <div>
+              <label htmlFor="origin">¿Dónde salió la vacante?</label>
+              <PickOrAdd id="origin" name="origin" options={origins} defaultValue={o.origin} addLabel="+ Otro portal o medio…" placeholder="p. ej. Bolsa de la universidad" />
+            </div>
+          </div>
+          <label htmlFor="location">Ubicación (como la dice la oferta)</label>
           <input id="location" name="location" defaultValue={o.location ?? ""} />
           <div className="two">
             <div>

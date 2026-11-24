@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { cleanCompany, enrichFields } from "@/lib/enrich";
+import { cleanCity, cleanCompany, enrichFields } from "@/lib/enrich";
+import { originFromUrl } from "@/lib/origin";
 import { embedCv, scoreOffer } from "@/lib/scoring";
 import { isAllowed, requireUser, serverClient } from "@/lib/supabase/server";
 import { dedupeKey, htmlToText } from "@/lib/text";
@@ -57,6 +58,16 @@ export async function setStatus(id: string, status: Status) {
   const { error } = await db.from("offers").update({ status }).eq("id", id);
   if (error) throw new Error(error.message);
   revalidatePath("/", "layout");
+}
+
+/** Ciudad elegida por ti; si ya existe en tu histórico, copia su estado y país. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function cityFields(db: any, city: string | null): Promise<Record<string, unknown>> {
+  if (!city) return { city: null };
+  const c = cleanCity(city.slice(0, 80))!;
+  if (/^remoto$/i.test(c)) return { city: c };
+  const { data } = await db.from("offers").select("state,country").ilike("city", c).not("country", "is", null).limit(1).maybeSingle();
+  return data ? { city: c, state: data.state, country: data.country } : { city: c };
 }
 
 export async function saveDetails(id: string, form: FormData) {
@@ -125,6 +136,8 @@ export async function saveDetails(id: string, form: FormData) {
       posted_at: date("posted_at"),
       work_mode: ["remote", "hybrid", "onsite"].includes(mode) ? mode : null,
     });
+    if (form.has("city")) Object.assign(update, await cityFields(db, text("city")));
+    if (form.has("origin")) update.origin = text("origin")?.slice(0, 60) ?? null;
   }
   let res = await db
     .from("offers")
@@ -132,6 +145,11 @@ export async function saveDetails(id: string, form: FormData) {
     .eq("id", id);
   // Si al renombrar choca con otra oferta guardada, conserva la llave anterior.
   if (res.error?.code === "23505") res = await db.from("offers").update(update).eq("id", id);
+  // Sin la migración 0007 aún: guarda todo lo demás.
+  if (res.error && /origin/.test(res.error.message)) {
+    delete update.origin;
+    res = await db.from("offers").update(update).eq("id", id);
+  }
   if (res.error) throw new Error(res.error.message);
   revalidatePath("/", "layout");
 }
@@ -182,6 +200,10 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
   const company = String(form.get("company") || "").trim() || null;
   const location = String(form.get("location") || "").trim() || null;
   const status = String(form.get("status") || "por_aplicar") as Status;
+  const city = String(form.get("city") || "").trim() || null;
+  const postedRaw = String(form.get("posted_at") || "");
+  const posted_at = /^\d{4}-\d{2}-\d{2}$/.test(postedRaw) ? postedRaw : null;
+  const origin = (String(form.get("origin") || "").trim() || originFromUrl(url))?.slice(0, 60) ?? null;
 
   if (!url && !description) return { error: "Pega el link o el texto de la oferta." };
   if (!description && url) {
@@ -209,7 +231,7 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
     company,
     location,
     work_mode: null,
-    posted_at: null,
+    posted_at,
     salary: null,
     description,
     description_partial: false,
@@ -225,16 +247,29 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
   if (dupe.data) redirect(`/oferta/${dupe.data.id}?ya=1`);
 
   const scored = await scoreOffer(db, user.id, offer);
-  const { data, error } = await db
-    .from("offers")
-    .insert({ ...offer, ...scored, user_id: user.id, dedupe_key: key, status: STATUSES.includes(status) ? status : "por_aplicar" })
-    .select("id")
-    .single();
-  if (error) return { error: error.message };
-  // Datos normalizados (si falla, la búsqueda diaria los completa después)
+  const insert = async (row: Record<string, unknown>) => db.from("offers").insert(row).select("id").single();
+  const row: Record<string, unknown> = {
+    ...offer,
+    ...scored,
+    origin,
+    user_id: user.id,
+    dedupe_key: key,
+    status: STATUSES.includes(status) ? status : "por_aplicar",
+  };
+  let { data, error } = await insert(row);
+  if (error && /origin/.test(error.message)) {
+    delete row.origin; // sin la migración 0007 aún
+    ({ data, error } = await insert(row));
+  }
+  if (error || !data) return { error: error?.message ?? "No se pudo guardar" };
+  // Datos normalizados (si falla, la búsqueda diaria los completa después). Lo que tú escribiste manda.
+  const mine = city ? await cityFields(db, city) : {};
+  let enriched: Record<string, unknown> = {};
   try {
-    await db.from("offers").update(await enrichFields(offer)).eq("id", data.id);
+    enriched = await enrichFields(offer);
   } catch {}
+  if (Object.keys(enriched).length || Object.keys(mine).length)
+    await db.from("offers").update({ ...enriched, ...mine }).eq("id", data.id);
   revalidatePath("/", "layout");
   redirect(`/oferta/${data.id}`);
 }

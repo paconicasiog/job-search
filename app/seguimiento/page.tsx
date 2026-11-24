@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { Shell } from "@/components/Shell";
-import { SOURCE_LABEL, Score, daysSince, daysUntil } from "@/components/ui";
-import { matchesText, optionsFrom, param, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
+import { SOURCE_LABEL, Score, daysSince, daysUntil, fmtDay } from "@/components/ui";
+import { DATE_PRESETS, inDateFilter, matchesText, optionsFrom, param, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
 import { requireUser } from "@/lib/supabase/server";
 import { STATUS_LABEL, type Offer, type Status } from "@/lib/types";
 
@@ -46,7 +46,10 @@ function Row({ o, cvName, role, steps }: { o: Offer; cvName?: string; role: stri
           {steps > 0 && <span className="pill">{steps} etapa{steps > 1 ? "s" : ""}</span>}
           <span className="pill accent">{role}</span>
           {cvName && <span className="pill">{cvName}</span>}
-          <span className="muted">· {SOURCE_LABEL[o.source]}</span>
+          <span className="muted">
+            · {o.origin ?? SOURCE_LABEL[o.source]}
+            {o.city ? ` · ${o.city}` : ""} · publicada {o.posted_at ? fmtDay(o.posted_at) : "sin fecha"} · guardada {fmtDay(o.created_at)}
+          </span>
         </div>
       </div>
     </Link>
@@ -76,6 +79,14 @@ export default async function Seguimiento({ searchParams }: { searchParams: Prom
     fuente: param(sp, "fuente"),
     cv: param(sp, "cv"),
     alerta: param(sp, "alerta"),
+    publicada: param(sp, "publicada"),
+    pub_desde: param(sp, "pub_desde"),
+    pub_hasta: param(sp, "pub_hasta"),
+    guardada: param(sp, "guardada"),
+    guar_desde: param(sp, "guar_desde"),
+    guar_hasta: param(sp, "guar_hasta"),
+    ciudad: param(sp, "ciudad"),
+    origen: param(sp, "origen"),
     orden: param(sp, "orden") || "movimiento",
   };
   const inView = offers.filter((o) => view[2].includes(o.status));
@@ -84,6 +95,10 @@ export default async function Seguimiento({ searchParams }: { searchParams: Prom
     (!f.rol || role.get(o.id) === f.rol) &&
     (!f.fuente || o.source === f.fuente) &&
     (!f.cv || cvOf(o) === f.cv) &&
+    (!f.ciudad || (f.ciudad === "sin" ? !o.city : o.city === f.ciudad)) &&
+    (!f.origen || (f.origen === "sin" ? !o.origin : o.origin === f.origen)) &&
+    inDateFilter(o.posted_at, f.publicada, f.pub_desde, f.pub_hasta) &&
+    inDateFilter(o.created_at, f.guardada, f.guar_desde, f.guar_hasta) &&
     (!f.alerta ||
       (f.alerta === "seguimiento" && needsFollowUp(o)) ||
       (f.alerta === "cierra" && closingSoon(o)) ||
@@ -152,13 +167,19 @@ export default async function Seguimiento({ searchParams }: { searchParams: Prom
           },
           { name: "rol", label: "Rol", options: [["", "Todos"], ...optionsFrom(inView, (o) => role.get(o.id) ?? null)] },
           { name: "cv", label: "CV", options: [["", "Todos"], ...optionsFrom(inView, cvOf, (v) => cvName.get(v) ?? "CV")] },
-          { name: "fuente", label: "Portal", options: [["", "Todos"], ...optionsFrom(inView, (o) => o.source, (v) => SOURCE_LABEL[v] ?? v)] },
+          { name: "publicada", label: "Publicada", options: DATE_PRESETS("Sin fecha de publicación"), range: ["pub_desde", "pub_hasta"] },
+          { name: "guardada", label: "Guardada", options: DATE_PRESETS(), range: ["guar_desde", "guar_hasta"] },
+          { name: "ciudad", label: "Ciudad", options: [["", "Todas"], ...optionsFrom(inView, (o) => o.city ?? "sin", (v) => (v === "sin" ? "Sin ciudad" : v))] },
+          { name: "origen", label: "Dónde salió", options: [["", "Todos"], ...optionsFrom(inView, (o) => o.origin ?? "sin", (v) => (v === "sin" ? "Sin indicar" : v))] },
+          { name: "fuente", label: "Buscador", options: [["", "Todos"], ...optionsFrom(inView, (o) => o.source, (v) => SOURCE_LABEL[v] ?? v)] },
         ]}
         sorts={[
           ["movimiento", "Último movimiento"],
           ["score", "Mejor match"],
           ["aplicada", "Fecha de aplicación"],
           ["cierre", "Fecha límite"],
+          ["publicacion", "Publicadas recientemente"],
+          ["agregadas", "Guardadas recientemente"],
           ["empresa", "Empresa (A–Z)"],
         ]}
       />

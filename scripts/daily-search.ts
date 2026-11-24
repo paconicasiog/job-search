@@ -4,6 +4,7 @@
  *   npm run search            → búsqueda real (necesita .env.local o variables de entorno)
  *   npm run search -- --dry   → solo muestra qué encontraría (sin IA y sin escribir en la base)
  */
+import { originFor } from "../lib/origin";
 import { config } from "../lib/config";
 import { matchRole, prefilterLocation } from "../lib/filters";
 import { scoreOffer } from "../lib/scoring";
@@ -224,6 +225,7 @@ async function main() {
   console.log(`Nuevas para puntuar: ${fresh.length} (ya guardadas: ${offers.length - offers.filter((o) => !isSaved(o)).length})`);
 
   let inserted = 0;
+  let hasOrigin = true;
   const errors: string[] = [];
   for (const [i, o] of fresh.entries()) {
     if (o.source === "linkedin" && o.external_id && !o.description) {
@@ -236,8 +238,15 @@ async function main() {
     }
     const scored = await scoreOffer(db, userId, o);
     const { role: _role, key, ...rest } = o;
-    const row = { ...rest, ...scored, user_id: userId, dedupe_key: key, status: "nueva" };
-    const { error } = await db.from("offers").upsert(row, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true });
+    const row: Record<string, unknown> = { ...rest, origin: rest.origin ?? originFor(rest), ...scored, user_id: userId, dedupe_key: key, status: "nueva" };
+    if (!hasOrigin) delete row.origin;
+    let { error } = await db.from("offers").upsert(row, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true });
+    // Si aún no se corre la migración 0007 (columna origin), guarda sin ese dato.
+    if (error && /origin/.test(error.message)) {
+      hasOrigin = false;
+      delete row.origin;
+      ({ error } = await db.from("offers").upsert(row, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true }));
+    }
     if (error) errors.push(`${o.title}: ${error.message}`);
     else inserted++;
     console.log(

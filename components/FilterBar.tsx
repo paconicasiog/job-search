@@ -7,6 +7,8 @@ export type FilterDef = {
   name: string;
   label: string;
   options: [string, string][]; // [valor, etiqueta]; el valor "" es “todos”
+  /** Si se elige "rango", muestra Desde/Hasta guardados en estos parámetros. */
+  range?: [string, string];
 };
 
 /**
@@ -32,6 +34,7 @@ export function FilterBar({
   const [pending, start] = useTransition();
   const [q, setQ] = useState(params.get("q") ?? "");
   const active = filters.filter((f) => params.get(f.name)).length;
+  const clear = (f: FilterDef) => (f.range ? { [f.range[0]]: "", [f.range[1]]: "" } : {});
   const [open, setOpen] = useState(active > 0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -76,14 +79,31 @@ export function FilterBar({
       {open && (
         <div className="filtergrid">
           {filters.map((f) => (
-            <label key={f.name}>
-              {f.label}
-              <select value={params.get(f.name) ?? ""} onChange={(e) => set({ [f.name]: e.target.value })}>
-                {f.options.map(([v, l]) => (
-                  <option key={v} value={v}>{l}</option>
-                ))}
-              </select>
-            </label>
+            <div key={f.name} className={f.range && params.get(f.name) === "rango" ? "wide" : undefined}>
+              <label>
+                {f.label}
+                <select
+                  value={params.get(f.name) ?? ""}
+                  onChange={(e) => set({ ...(e.target.value === "rango" ? {} : clear(f)), [f.name]: e.target.value })}
+                >
+                  {f.options.map(([v, l]) => (
+                    <option key={v} value={v}>{l}</option>
+                  ))}
+                </select>
+              </label>
+              {f.range && params.get(f.name) === "rango" && (
+                <div className="range">
+                  <label>
+                    Desde
+                    <input type="date" value={params.get(f.range[0]) ?? ""} onChange={(e) => set({ [f.range![0]]: e.target.value })} />
+                  </label>
+                  <label>
+                    Hasta
+                    <input type="date" value={params.get(f.range[1]) ?? ""} onChange={(e) => set({ [f.range![1]]: e.target.value })} />
+                  </label>
+                </div>
+              )}
+            </div>
           ))}
         </div>
       )}
