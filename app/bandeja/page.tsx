@@ -4,9 +4,10 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { FilterBar } from "@/components/FilterBar";
 import { Shell } from "@/components/Shell";
 import { SubmitButton } from "@/components/SubmitButton";
-import { BestCv, GatePill, OfferMeta, SOURCE_LABEL, Score, SourceLinks, ago } from "@/components/ui";
+import { BestCv, GatePill, OfferMeta, SOURCE_LABEL, SalaryPill, Score, SourceLinks, ago } from "@/components/ui";
 import { DATE_PRESETS, inDateFilter, inScoreRange, matchesText, optionsFrom, param, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
 import { requireUser } from "@/lib/supabase/server";
+import { applyRoles } from "@/lib/roles";
 import type { Offer } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ function OfferCard({ o, role }: { o: Offer; role: string }) {
       )}
       <div className="row" style={{ marginTop: 6 }}>
         <span className="pill accent">{role}</span>
+        <SalaryPill o={o} />
         <GatePill gate={o.location_verdict} label="Ubicación" note={o.location_note} />
         <GatePill gate={o.language_gate} label="Idioma" note={o.language_note} />
         {o.scoring_error && <span className="pill warn">{o.scoring_error}</span>}
@@ -56,6 +58,7 @@ function OfferCard({ o, role }: { o: Offer; role: string }) {
 export default async function Bandeja({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
   const { db } = await requireUser();
+  await applyRoles(db);
   const [{ data }, { data: runs }, { data: cvs }] = await Promise.all([
     db.from("offers").select("*").eq("status", "nueva").limit(500),
     db.from("search_runs").select("*").order("started_at", { ascending: false }).limit(1),

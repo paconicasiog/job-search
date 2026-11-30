@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/auth/callback", "/manifest.webmanifest", "/icon.svg"];
+const PUBLIC = ["/login", "/auth/callback", "/manifest.webmanifest", "/icon.svg", "/api/cron/"];
 
 export async function middleware(request: NextRequest) {
   // El enlace del correo puede llegar a cualquier página (p. ej. "/?code=..."): mándalo al callback

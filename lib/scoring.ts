@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { config } from "./config";
 import { chatJson, embed } from "./openai";
+import { suggestSalary } from "./salary";
 import { truncate } from "./text";
 import type { CvMatch, Gate, RawOffer } from "./types";
 
@@ -101,7 +102,7 @@ export function verdictFor(score: number): string {
 export async function scoreOffer(
   db: SupabaseClient,
   userId: string,
-  offer: Pick<RawOffer, "title" | "company" | "location" | "description" | "description_partial" | "work_mode">,
+  offer: Pick<RawOffer, "title" | "company" | "location" | "description" | "description_partial" | "work_mode"> & { salary?: string | null },
 ): Promise<Record<string, unknown>> {
   try {
     const embedding = await embed(offerText(offer));
@@ -154,6 +155,14 @@ ${truncate(offer.description || "(sin descripción)", 14000)}
     );
     const deadline = /^\d{4}-\d{2}-\d{2}$/.test(r.deadline) ? r.deadline : null;
 
+    // Sueldo sugerido para pedir (si la oferta no está descartada por ubicación). Si falla, no afecta el puntaje.
+    let salary: Record<string, unknown> = {};
+    if (r.location_verdict !== "FAIL") {
+      try {
+        salary = await suggestSalary(db, userId, offer, cv.content);
+      } catch {}
+    }
+
     return {
       score,
       scores,
@@ -169,6 +178,7 @@ ${truncate(offer.description || "(sin descripción)", 14000)}
       cv_matches: cvMatches,
       ...(deadline ? { deadline } : {}),
       ...(offer.work_mode ? {} : r.work_mode !== "unknown" ? { work_mode: r.work_mode } : {}),
+      ...salary,
       scoring_error: null,
       scored_at: new Date().toISOString(),
     };

@@ -66,6 +66,32 @@
       ]
     },
     {
+      "name": "Ops",
+      "queries": [
+        "Operations Analyst",
+        "Analista de Operaciones",
+        "Business Operations",
+        "Strategy and Operations"
+      ],
+      "title_keywords": [
+        "operations analyst",
+        "analista de operaciones",
+        "operations specialist",
+        "especialista de operaciones",
+        "coordinador de operaciones",
+        "coordinadora de operaciones",
+        "ops analyst",
+        "ops manager",
+        "ops lead",
+        "ops specialist",
+        "revenue operations",
+        "revops",
+        "sales operations",
+        "business operations analyst",
+        "strategy & ops"
+      ]
+    },
+    {
       "name": "BI",
       "queries": [
         "Business Intelligence",

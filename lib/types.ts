@@ -86,6 +86,11 @@ export interface Offer extends RawOffer {
   scored_at: string | null;
   created_at: string;
   city?: string | null;
+  suggested_salary_min?: number | null;
+  suggested_salary_max?: number | null;
+  suggested_salary_currency?: string | null;
+  suggested_salary_note?: string | null;
+  suggested_salary_at?: string | null;
   state?: string | null;
   country?: string | null;
   updated_at: string;

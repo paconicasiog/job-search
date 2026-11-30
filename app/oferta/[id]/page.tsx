@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
-import { deleteOffer, rescore, saveDetails, setStatus } from "../../actions";
+import { deleteOffer, rescore, saveDetails, setStatus, suggestSalaryFor } from "../../actions";
 import { Shell } from "@/components/Shell";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/SubmitButton";
-import { BestCv, GatePill, OfferMeta, Score, SourceLinks } from "@/components/ui";
+import { BestCv, GatePill, OfferMeta, Score, SourceLinks, fmtDay, salaryRange } from "@/components/ui";
 import { ApplyQuestions } from "@/components/ApplyQuestions";
 import { Process } from "@/components/Process";
 import { cityNames, companyNames, originNames } from "@/lib/companies";
@@ -69,6 +69,25 @@ export default async function OfferPage({
           </form>
         ))}
       </div>
+
+      <h2>Cuánto pedir</h2>
+      {salaryRange(o) ? (
+        <div className="card">
+          <div style={{ fontSize: 22, fontWeight: 700 }}>
+            {salaryRange(o)} <span className="small muted" style={{ fontWeight: 400 }}>brutos al mes</span>
+          </div>
+          {o.suggested_salary_note && <p className="small" style={{ margin: "4px 0 0" }}>{o.suggested_salary_note}</p>}
+          <p className="small muted" style={{ margin: "4px 0 0" }}>
+            Estimación de la IA{o.suggested_salary_at ? ` del ${fmtDay(o.suggested_salary_at)}` : ""}: úsala como punto de partida, no como dato exacto del mercado.
+            {o.salary ? ` La oferta publica: ${o.salary}.` : ""}
+          </p>
+        </div>
+      ) : (
+        <p className="small muted">{o.salary ? `La oferta publica: ${o.salary}. ` : ""}Aún no hay sueldo sugerido para esta oferta.</p>
+      )}
+      <form action={suggestSalaryFor.bind(null, o.id)} style={{ marginTop: 6 }}>
+        <SubmitButton pending="Calculando…">{salaryRange(o) ? "Recalcular sueldo" : "Calcular sueldo sugerido"}</SubmitButton>
+      </form>
 
       <h2>Postulación</h2>
       <form action={saveDetails.bind(null, o.id)}>

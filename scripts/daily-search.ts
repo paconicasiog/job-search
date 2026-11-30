@@ -5,6 +5,8 @@
  *   npm run search -- --dry   → solo muestra qué encontraría (sin IA y sin escribir en la base)
  */
 import { originFor } from "../lib/origin";
+import { applyRoles } from "../lib/roles";
+import { writeTolerant } from "../lib/dbsafe";
 import { config } from "../lib/config";
 import { matchRole, prefilterLocation } from "../lib/filters";
 import { scoreOffer } from "../lib/scoring";
@@ -161,8 +163,14 @@ function filterAndDedupe(raw: RawOffer[]) {
 
 async function main() {
   const started = Date.now();
+  if (process.env.OWNER_USER_ID && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const roles = await applyRoles(adminClient(), process.env.OWNER_USER_ID);
+    console.log(`Roles: ${roles.map((r) => r.name).join(" · ")}`);
+  }
   if (ONCE_A_DAY && !DRY && process.env.OWNER_USER_ID) {
-    const since = new Date(Date.now() - 18 * 3600 * 1000).toISOString();
+    // Inicio de hoy en Ciudad de México (UTC-6, sin horario de verano).
+    const mx = new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10);
+    const since = new Date(`${mx}T06:00:00Z`).toISOString();
     const { data } = await adminClient()
       .from("search_runs")
       .select("finished_at")
@@ -225,7 +233,7 @@ async function main() {
   console.log(`Nuevas para puntuar: ${fresh.length} (ya guardadas: ${offers.length - offers.filter((o) => !isSaved(o)).length})`);
 
   let inserted = 0;
-  let hasOrigin = true;
+  const missingCols = new Set<string>();
   const errors: string[] = [];
   for (const [i, o] of fresh.entries()) {
     if (o.source === "linkedin" && o.external_id && !o.description) {
@@ -239,14 +247,13 @@ async function main() {
     const scored = await scoreOffer(db, userId, o);
     const { role: _role, key, ...rest } = o;
     const row: Record<string, unknown> = { ...rest, origin: rest.origin ?? originFor(rest), ...scored, user_id: userId, dedupe_key: key, status: "nueva" };
-    if (!hasOrigin) delete row.origin;
-    let { error } = await db.from("offers").upsert(row, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true });
-    // Si aún no se corre la migración 0007 (columna origin), guarda sin ese dato.
-    if (error && /origin/.test(error.message)) {
-      hasOrigin = false;
-      delete row.origin;
-      ({ error } = await db.from("offers").upsert(row, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true }));
-    }
+    for (const c of missingCols) delete row[c];
+    // Si falta una columna nueva (migración pendiente), guarda sin ese dato.
+    const { error } = await writeTolerant(
+      row,
+      (r) => db.from("offers").upsert(r, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true }),
+      (c) => missingCols.add(c),
+    );
     if (error) errors.push(`${o.title}: ${error.message}`);
     else inserted++;
     console.log(
@@ -264,7 +271,7 @@ async function main() {
     .limit(20);
   for (const o of unscored ?? []) {
     const scored = await scoreOffer(db, userId, o);
-    await db.from("offers").update(scored).eq("id", o.id);
+    await writeTolerant(scored, (r) => db.from("offers").update(r).eq("id", o.id));
     console.log(`  reintento ${typeof scored.score === "number" ? scored.score : "–"} ${o.title}`);
   }
 

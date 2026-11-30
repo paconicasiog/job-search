@@ -5,6 +5,10 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cleanCity, cleanCompany, enrichFields } from "@/lib/enrich";
 import { originFromUrl } from "@/lib/origin";
+import { writeTolerant } from "@/lib/dbsafe";
+import { suggestSalary } from "@/lib/salary";
+import { listRoles } from "@/lib/roles";
+import { chatJson } from "@/lib/openai";
 import { embedCv, scoreOffer } from "@/lib/scoring";
 import { isAllowed, requireUser, serverClient } from "@/lib/supabase/server";
 import { dedupeKey, htmlToText } from "@/lib/text";
@@ -159,7 +163,23 @@ export async function rescore(id: string) {
   const { data: o, error } = await db.from("offers").select("*").eq("id", id).single();
   if (error || !o) throw new Error("Oferta no encontrada");
   const scored = await scoreOffer(db, user.id, o);
-  await db.from("offers").update(scored).eq("id", id);
+  await writeTolerant(scored, (r) => db.from("offers").update(r).eq("id", id));
+  revalidatePath(`/oferta/${id}`);
+}
+
+/** Calcula (o recalcula) solo el sueldo sugerido de una oferta, con el CV que mejor encaja. */
+export async function suggestSalaryFor(id: string) {
+  const { db, user } = await requireUser();
+  const { data: o } = await db.from("offers").select("*").eq("id", id).single();
+  if (!o) throw new Error("Oferta no encontrada");
+  const cvId = o.applied_cv_id ?? o.best_cv_id;
+  const { data: cv } = cvId
+    ? await db.from("cvs").select("content").eq("id", cvId).single()
+    : await db.from("cvs").select("content").limit(1).single();
+  if (!cv) throw new Error("Sube un CV primero");
+  const fields = await suggestSalary(db, user.id, o, cv.content);
+  const { error } = await writeTolerant(fields, (r) => db.from("offers").update(r).eq("id", id));
+  if (error) throw new Error(error.message);
   revalidatePath(`/oferta/${id}`);
 }
 
@@ -247,7 +267,7 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
   if (dupe.data) redirect(`/oferta/${dupe.data.id}?ya=1`);
 
   const scored = await scoreOffer(db, user.id, offer);
-  const insert = async (row: Record<string, unknown>) => db.from("offers").insert(row).select("id").single();
+  const insert = (row: Record<string, unknown>) => db.from("offers").insert(row).select("id").single();
   const row: Record<string, unknown> = {
     ...offer,
     ...scored,
@@ -256,11 +276,7 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
     dedupe_key: key,
     status: STATUSES.includes(status) ? status : "por_aplicar",
   };
-  let { data, error } = await insert(row);
-  if (error && /origin/.test(error.message)) {
-    delete row.origin; // sin la migración 0007 aún
-    ({ data, error } = await insert(row));
-  }
+  const { data, error } = await writeTolerant(row, insert);
   if (error || !data) return { error: error?.message ?? "No se pudo guardar" };
   // Datos normalizados (si falla, la búsqueda diaria los completa después). Lo que tú escribiste manda.
   const mine = city ? await cityFields(db, city) : {};
@@ -328,7 +344,7 @@ export async function rescoreInbox(): Promise<void> {
   const { data } = await db.from("offers").select("*").eq("status", "nueva").order("created_at", { ascending: false }).limit(20);
   for (const o of data ?? []) {
     const scored = await scoreOffer(db, user.id, o);
-    await db.from("offers").update(scored).eq("id", o.id);
+    await writeTolerant(scored, (r) => db.from("offers").update(r).eq("id", o.id));
   }
   revalidatePath("/", "layout");
 }
@@ -426,5 +442,84 @@ export async function discardMany(form: FormData) {
   if (!ids.length) return;
   const { error } = await db.from("offers").update({ status: "descartada" }).in("id", ids).eq("status", "nueva");
   if (error) throw new Error(error.message);
+  revalidatePath("/", "layout");
+}
+
+
+// ------------------------------------------------------------------
+// Roles de búsqueda (qué puestos busca la búsqueda diaria)
+// ------------------------------------------------------------------
+
+const list = (v: FormDataEntryValue | null) =>
+  [...new Set(String(v ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean))].slice(0, 30);
+
+/** La IA propone qué escribir en los portales y qué títulos cuentan como el rol. */
+async function roleTerms(name: string): Promise<{ queries: string[]; title_keywords: string[] }> {
+  return chatJson(
+    `Ayudas a configurar una búsqueda de empleo en México/LATAM. Para el rol que te den, propone:
+- queries: 2 a 4 búsquedas para portales (LinkedIn), en inglés y español, como las escribe un reclutador.
+- title_keywords: 6 a 15 frases en minúsculas que, si aparecen en el título de una vacante, la hacen de este rol (inglés y español, variantes de seniority).
+Evita frases demasiado genéricas que atraparían otros roles (p. ej. "ops" solo atraparía "devops"; "manager" solo es demasiado amplio).`,
+    `Rol: ${name}`,
+    "role_terms",
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["queries", "title_keywords"],
+      properties: {
+        queries: { type: "array", items: { type: "string" } },
+        title_keywords: { type: "array", items: { type: "string" } },
+      },
+    },
+  );
+}
+
+export type RoleState = { error?: string; ok?: string };
+
+export async function saveRole(id: string | null, _: RoleState, form: FormData): Promise<RoleState> {
+  const { db, user } = await requireUser();
+  const name = String(form.get("name") ?? "").trim().slice(0, 60);
+  if (!name) return { error: "Ponle nombre al rol (p. ej. “Ops”)." };
+  let queries = list(form.get("queries"));
+  let title_keywords = list(form.get("title_keywords")).map((k) => k.toLowerCase());
+  let filled = false;
+  if (!queries.length || !title_keywords.length) {
+    try {
+      const t = await roleTerms(name);
+      if (!queries.length) queries = t.queries.slice(0, 6);
+      if (!title_keywords.length) title_keywords = t.title_keywords.map((k) => k.toLowerCase()).slice(0, 30);
+      filled = true;
+    } catch (e) {
+      return { error: `No pude sugerir búsquedas con IA: ${e instanceof Error ? e.message : e}. Escríbelas tú.` };
+    }
+  }
+  const row = { name, queries, title_keywords, enabled: form.get("enabled") !== "off" };
+  let res;
+  if (id) res = await db.from("search_roles").update(row).eq("id", id);
+  else {
+    const existing = (await listRoles(db)) ?? [];
+    res = await db.from("search_roles").insert({ ...row, user_id: user.id, position: existing.length + 1 });
+  }
+  if (res.error)
+    return {
+      error: /search_roles/.test(res.error.message)
+        ? "Corre la migración 0008_roles_salary.sql en Supabase para poder editar roles."
+        : res.error.code === "23505"
+          ? "Ya tienes un rol con ese nombre."
+          : res.error.message,
+    };
+  revalidatePath("/", "layout");
+  return { ok: filled ? `“${name}” guardado. La IA llenó las búsquedas; revísalas.` : `“${name}” guardado.` };
+}
+
+export async function toggleRole(id: string, enabled: boolean) {
+  const { db } = await requireUser();
+  await db.from("search_roles").update({ enabled }).eq("id", id);
+  revalidatePath("/", "layout");
+}
+
+export async function deleteRole(id: string) {
+  const { db } = await requireUser();
+  await db.from("search_roles").delete().eq("id", id);
   revalidatePath("/", "layout");
 }

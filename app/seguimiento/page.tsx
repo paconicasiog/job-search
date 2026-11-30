@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { Shell } from "@/components/Shell";
-import { SOURCE_LABEL, Score, daysSince, daysUntil, fmtDay } from "@/components/ui";
+import { SOURCE_LABEL, SalaryPill, Score, daysSince, daysUntil, fmtDay } from "@/components/ui";
 import { DATE_PRESETS, inDateFilter, matchesText, optionsFrom, param, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
 import { requireUser } from "@/lib/supabase/server";
+import { applyRoles } from "@/lib/roles";
 import { STATUS_LABEL, type Offer, type Status } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ function Row({ o, cvName, role, steps }: { o: Offer; cvName?: string; role: stri
           {o.status === "por_aplicar" && left !== null && left >= 0 && left <= 7 && <span className="pill bad">cierra en {left} d</span>}
           {steps > 0 && <span className="pill">{steps} etapa{steps > 1 ? "s" : ""}</span>}
           <span className="pill accent">{role}</span>
+          {o.status === "por_aplicar" && <SalaryPill o={o} />}
           {cvName && <span className="pill">{cvName}</span>}
           <span className="muted">
             · {o.origin ?? SOURCE_LABEL[o.source]}
@@ -59,6 +61,7 @@ function Row({ o, cvName, role, steps }: { o: Offer; cvName?: string; role: stri
 export default async function Seguimiento({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
   const { db } = await requireUser();
+  await applyRoles(db);
   const [{ data }, { data: cvs }, { data: steps }] = await Promise.all([
     db.from("offers").select("*").neq("status", "nueva").limit(1000),
     db.from("cvs").select("id,name"),

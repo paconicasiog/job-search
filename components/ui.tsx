@@ -128,3 +128,22 @@ export function SourceLinks({ o, showDetail = true }: { o: Offer; showDetail?: b
     </div>
   );
 }
+
+/** "$65k–75k MXN" */
+export function salaryRange(o: Offer): string | null {
+  if (!o.suggested_salary_min) return null;
+  const k = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+  const cur = o.suggested_salary_currency ?? "MXN";
+  const max = o.suggested_salary_max && o.suggested_salary_max !== o.suggested_salary_min ? `–${k(o.suggested_salary_max)}` : "";
+  return `$${k(o.suggested_salary_min)}${max} ${cur}`;
+}
+
+export function SalaryPill({ o }: { o: Offer }) {
+  const r = salaryRange(o);
+  if (!r) return null;
+  return (
+    <span className="pill ok" title={o.suggested_salary_note ?? undefined}>
+      Pide {r}/mes
+    </span>
+  );
+}

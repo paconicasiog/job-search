@@ -13,6 +13,7 @@ const HEADERS = {
   "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
 };
 
+let strikes = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function pick(html: string, re: RegExp): string | null {
@@ -60,11 +61,21 @@ export async function searchLinkedIn(q: LinkedInSearch): Promise<RawOffer[]> {
     start: String(q.page * 25),
   });
   if (q.remoteOnly) params.set("f_WT", "2");
-  const res = await fetch(`${BASE}/seeMoreJobPostings/search?${params}`, { headers: HEADERS });
-  if (res.status === 429) throw new Error("LinkedIn limitó las peticiones (429)");
-  if (!res.ok) throw new Error(`LinkedIn respondió ${res.status}`);
-  const html = await res.text();
-  await sleep(1500);
+  // Si LinkedIn limita (429), espera y reintenta: 20 s, luego 60 s.
+  // Si ya falló así dos veces en esta búsqueda, no insiste más (para no alargarla).
+  let res: Response | null = null;
+  for (const wait of strikes >= 2 ? [0] : [0, 20000, 60000]) {
+    if (wait) await sleep(wait);
+    res = await fetch(`${BASE}/seeMoreJobPostings/search?${params}`, { headers: HEADERS });
+    if (res.status !== 429) break;
+  }
+  if (res!.status === 429) {
+    strikes++;
+    throw new Error("LinkedIn limitó las peticiones (429)");
+  }
+  if (!res!.ok) throw new Error(`LinkedIn respondió ${res!.status}`);
+  const html = await res!.text();
+  await sleep(2500 + Math.random() * 1500);
   return parseSearchHtml(html, q.remoteOnly);
 }
 

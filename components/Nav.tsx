@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/agregar", label: "Agregar" },
   { href: "/analisis", label: "Análisis" },
   { href: "/cvs", label: "CVs" },
+  { href: "/busqueda", label: "Búsqueda" },
 ];
 
 export function Nav({ inboxCount }: { inboxCount?: number }) {
