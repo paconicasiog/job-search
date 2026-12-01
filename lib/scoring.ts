@@ -155,11 +155,11 @@ ${truncate(offer.description || "(sin descripción)", 14000)}
     );
     const deadline = /^\d{4}-\d{2}-\d{2}$/.test(r.deadline) ? r.deadline : null;
 
-    // Sueldo sugerido para pedir (si la oferta no está descartada por ubicación). Si falla, no afecta el puntaje.
+    // Banda que paga la empresa (si la oferta no está descartada por ubicación). Si falla, no afecta el puntaje.
     let salary: Record<string, unknown> = {};
     if (r.location_verdict !== "FAIL") {
       try {
-        salary = await suggestSalary(db, userId, offer, cv.content);
+        salary = await suggestSalary(offer);
       } catch {}
     }
 

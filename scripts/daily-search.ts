@@ -10,6 +10,7 @@ import { writeTolerant } from "../lib/dbsafe";
 import { config } from "../lib/config";
 import { matchRole, prefilterLocation } from "../lib/filters";
 import { scoreOffer } from "../lib/scoring";
+import { suggestSalary } from "../lib/salary";
 import { enrichMissing } from "../lib/enrich";
 import { adzunaEnabled, searchAdzuna } from "../lib/sources/adzuna";
 import { searchDynamite, searchWeWorkRemotely, searchWorkable, searchWorkingNomads } from "../lib/sources/boards";
@@ -274,6 +275,23 @@ async function main() {
     await writeTolerant(scored, (r) => db.from("offers").update(r).eq("id", o.id));
     console.log(`  reintento ${typeof scored.score === "number" ? scored.score : "–"} ${o.title}`);
   }
+
+  // Ofertas activas con el cálculo viejo ("cuánto pedir") → banda que paga la empresa
+  const { data: oldSalary } = await db
+    .from("offers")
+    .select("id,title,company,location,work_mode,salary,description")
+    .eq("user_id", userId)
+    .in("status", ["nueva", "por_aplicar", "aplicada", "entrevista"])
+    .not("suggested_salary_min", "is", null)
+    .not("suggested_salary_note", "like", "Confianza%")
+    .limit(40);
+  for (const o of oldSalary ?? []) {
+    try {
+      const fields = await suggestSalary(o);
+      await writeTolerant(fields, (r) => db.from("offers").update(r).eq("id", o.id));
+    } catch {}
+  }
+  if (oldSalary?.length) console.log(`Sueldo re-estimado (lo que paga la empresa) en ${oldSalary.length} ofertas`);
 
   // Datos normalizados (país, ciudad, seniority, industria, sueldo…) para filtros y dashboard
   console.log("\nCompletando datos de las ofertas:");

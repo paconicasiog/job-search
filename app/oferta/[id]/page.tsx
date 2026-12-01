@@ -70,23 +70,23 @@ export default async function OfferPage({
         ))}
       </div>
 
-      <h2>Cuánto pedir</h2>
+      <h2>Cuánto paga la empresa</h2>
       {salaryRange(o) ? (
         <div className="card">
           <div style={{ fontSize: 22, fontWeight: 700 }}>
-            {salaryRange(o)} <span className="small muted" style={{ fontWeight: 400 }}>brutos al mes</span>
+            {salaryRange(o)} <span className="small muted" style={{ fontWeight: 400 }}>brutos al mes (estimado)</span>
           </div>
           {o.suggested_salary_note && <p className="small" style={{ margin: "4px 0 0" }}>{o.suggested_salary_note}</p>}
           <p className="small muted" style={{ margin: "4px 0 0" }}>
-            Estimación de la IA{o.suggested_salary_at ? ` del ${fmtDay(o.suggested_salary_at)}` : ""}: úsala como punto de partida, no como dato exacto del mercado.
+            Estimación de la IA{o.suggested_salary_at ? ` del ${fmtDay(o.suggested_salary_at)}` : ""}: banda que probablemente paga esta empresa por la posición, no un dato oficial.
             {o.salary ? ` La oferta publica: ${o.salary}.` : ""}
           </p>
         </div>
       ) : (
-        <p className="small muted">{o.salary ? `La oferta publica: ${o.salary}. ` : ""}Aún no hay sueldo sugerido para esta oferta.</p>
+        <p className="small muted">{o.salary ? `La oferta publica: ${o.salary}. ` : ""}Aún no hay estimación de sueldo para esta oferta.</p>
       )}
       <form action={suggestSalaryFor.bind(null, o.id)} style={{ marginTop: 6 }}>
-        <SubmitButton pending="Calculando…">{salaryRange(o) ? "Recalcular sueldo" : "Calcular sueldo sugerido"}</SubmitButton>
+        <SubmitButton pending="Calculando…">{salaryRange(o) ? "Recalcular estimación" : "Estimar cuánto paga"}</SubmitButton>
       </form>
 
       <h2>Postulación</h2>

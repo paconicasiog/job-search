@@ -167,17 +167,12 @@ export async function rescore(id: string) {
   revalidatePath(`/oferta/${id}`);
 }
 
-/** Calcula (o recalcula) solo el sueldo sugerido de una oferta, con el CV que mejor encaja. */
+/** Calcula (o recalcula) la banda que paga la empresa por esta posición. */
 export async function suggestSalaryFor(id: string) {
-  const { db, user } = await requireUser();
+  const { db } = await requireUser();
   const { data: o } = await db.from("offers").select("*").eq("id", id).single();
   if (!o) throw new Error("Oferta no encontrada");
-  const cvId = o.applied_cv_id ?? o.best_cv_id;
-  const { data: cv } = cvId
-    ? await db.from("cvs").select("content").eq("id", cvId).single()
-    : await db.from("cvs").select("content").limit(1).single();
-  if (!cv) throw new Error("Sube un CV primero");
-  const fields = await suggestSalary(db, user.id, o, cv.content);
+  const fields = await suggestSalary(o);
   const { error } = await writeTolerant(fields, (r) => db.from("offers").update(r).eq("id", id));
   if (error) throw new Error(error.message);
   revalidatePath(`/oferta/${id}`);

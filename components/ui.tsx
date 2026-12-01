@@ -143,7 +143,7 @@ export function SalaryPill({ o }: { o: Offer }) {
   if (!r) return null;
   return (
     <span className="pill ok" title={o.suggested_salary_note ?? undefined}>
-      Pide {r}/mes
+      Paga ~{r}/mes
     </span>
   );
 }
