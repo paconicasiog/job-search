@@ -48,7 +48,7 @@ async function jsearchUsedToday(): Promise<boolean> {
     .eq("user_id", process.env.OWNER_USER_ID)
     .gte("started_at", startOfTodayMx())
     .not("source_stats", "is", null);
-  return (data ?? []).some((r) => r.source_stats && (r.source_stats as Stats).jsearch);
+  return (data ?? []).some((r) => ((r.source_stats as Stats | null)?.jsearch?.found ?? 0) > 0);
 }
 
 async function collect(stats: Stats): Promise<RawOffer[]> {

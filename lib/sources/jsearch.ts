@@ -37,13 +37,14 @@ export async function searchJSearch(query: string, maxAgeDays: number): Promise<
     country: "mx",
     date_posted: maxAgeDays <= 1 ? "today" : maxAgeDays <= 3 ? "3days" : "week",
   });
-  const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
-    headers: {
-      "X-RapidAPI-Key": process.env.RAPIDAPI_KEY!,
-      "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
-    },
-  });
-  if (!res.ok) throw new Error(`JSearch respondió ${res.status}`);
+  const headers = {
+    "X-RapidAPI-Key": process.env.RAPIDAPI_KEY!,
+    "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
+  };
+  // La API movió la búsqueda de /search a /search-v2: probamos la nueva y, si no existe, la vieja.
+  let res = await fetch(`https://jsearch.p.rapidapi.com/search-v2?${params}`, { headers });
+  if (res.status === 404) res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, { headers });
+  if (!res.ok) throw new Error(`JSearch respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = (await res.json()) as { data?: JSearchJob[] };
   return (data.data ?? []).map((j) => {
     const location =
