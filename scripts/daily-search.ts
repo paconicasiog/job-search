@@ -33,6 +33,24 @@ const PRIORITY: Record<Source, number> = {
   jsearch: 3, workable: 3, dynamitejobs: 3, weworkremotely: 2, workingnomads: 2, linkedin: 2, adzuna: 1, manual: 0,
 };
 
+/** Inicio de hoy en Ciudad de México (UTC-6, sin horario de verano), en ISO. */
+function startOfTodayMx(): string {
+  const mx = new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10);
+  return new Date(`${mx}T06:00:00Z`).toISOString();
+}
+
+/** JSearch (plan gratis ~200/mes): solo en la primera búsqueda del día, para no gastar consultas en corridas manuales. */
+async function jsearchUsedToday(): Promise<boolean> {
+  if (DRY || !process.env.OWNER_USER_ID || !process.env.SUPABASE_SERVICE_ROLE_KEY) return false;
+  const { data } = await adminClient()
+    .from("search_runs")
+    .select("source_stats")
+    .eq("user_id", process.env.OWNER_USER_ID)
+    .gte("started_at", startOfTodayMx())
+    .not("source_stats", "is", null);
+  return (data ?? []).some((r) => r.source_stats && (r.source_stats as Stats).jsearch);
+}
+
 async function collect(stats: Stats): Promise<RawOffer[]> {
   const all: RawOffer[] = [];
   const run = async (source: string, fn: () => Promise<RawOffer[]>) => {
@@ -73,7 +91,9 @@ async function collect(stats: Stats): Promise<RawOffer[]> {
     console.log("Adzuna: sin ADZUNA_APP_ID/ADZUNA_APP_KEY, se omite.");
   }
 
-  if (S.jsearch.enabled && jsearchEnabled()) {
+  if (S.jsearch.enabled && jsearchEnabled() && (await jsearchUsedToday())) {
+    console.log("JSearch: ya se consultó hoy, se omite para cuidar el plan gratis.");
+  } else if (S.jsearch.enabled && jsearchEnabled()) {
     console.log("JSearch…");
     const queries = config.roles.map((r) => `${r.queries[0]} in Mexico`).slice(0, S.jsearch.queries_per_day);
     for (const q of queries) await run("jsearch", () => searchJSearch(q, S.max_age_days));
@@ -169,9 +189,7 @@ async function main() {
     console.log(`Roles: ${roles.map((r) => r.name).join(" · ")}`);
   }
   if (ONCE_A_DAY && !DRY && process.env.OWNER_USER_ID) {
-    // Inicio de hoy en Ciudad de México (UTC-6, sin horario de verano).
-    const mx = new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10);
-    const since = new Date(`${mx}T06:00:00Z`).toISOString();
+    const since = startOfTodayMx();
     const { data } = await adminClient()
       .from("search_runs")
       .select("finished_at")

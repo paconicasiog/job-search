@@ -177,8 +177,8 @@
       "where": ""
     },
     "jsearch": {
-      "enabled": false,
-      "queries_per_day": 5
+      "enabled": true,
+      "queries_per_day": 6
     },
     "workable": {
       "enabled": true,
