@@ -45,8 +45,10 @@ export async function searchJSearch(query: string, maxAgeDays: number): Promise<
   let res = await fetch(`https://jsearch.p.rapidapi.com/search-v2?${params}`, { headers });
   if (res.status === 404) res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, { headers });
   if (!res.ok) throw new Error(`JSearch respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const data = (await res.json()) as { data?: JSearchJob[] };
-  return (data.data ?? []).map((j) => {
+  const body = (await res.json()) as Record<string, unknown>;
+  const jobs = findJobs(body);
+  if (!jobs) throw new Error(`JSearch: formato inesperado (${describe(body)})`);
+  return jobs.map((j) => {
     const location =
       j.job_location || [j.job_city, j.job_state, j.job_country].filter(Boolean).join(", ") || null;
     const salary =
@@ -69,4 +71,26 @@ export async function searchJSearch(query: string, maxAgeDays: number): Promise<
       deadline: toIsoDate(j.job_offer_expiration_datetime_utc),
     };
   });
+}
+
+/** v1 devolvía { data: [...] }; /search-v2 anida la lista (p. ej. { data: { jobs: [...] } }). Busca la primera lista de vacantes. */
+function findJobs(v: unknown, depth = 0): JSearchJob[] | null {
+  if (Array.isArray(v)) return v.length === 0 || (v[0] && typeof v[0] === "object" && "job_title" in v[0]) ? (v as JSearchJob[]) : null;
+  if (!v || typeof v !== "object" || depth > 3) return null;
+  for (const k of ["data", "jobs", "results", "items"]) {
+    const r = findJobs((v as Record<string, unknown>)[k], depth + 1);
+    if (r) return r;
+  }
+  for (const x of Object.values(v)) {
+    const r = findJobs(x, depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+
+function describe(v: unknown, depth = 0): string {
+  if (Array.isArray(v)) return `[${v.length}${v[0] && typeof v[0] === "object" ? ` de {${Object.keys(v[0]).slice(0, 8).join(",")}}` : ""}]`;
+  if (v && typeof v === "object" && depth < 2)
+    return `{${Object.entries(v).slice(0, 8).map(([k, x]) => `${k}:${describe(x, depth + 1)}`).join(", ")}}`;
+  return typeof v;
 }
