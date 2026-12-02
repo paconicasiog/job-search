@@ -188,6 +188,13 @@ async function main() {
     const roles = await applyRoles(adminClient(), process.env.OWNER_USER_ID);
     console.log(`Roles: ${roles.map((r) => r.name).join(" · ")}`);
   }
+  // Las corridas automáticas no buscan antes de las 9:00 am CDMX (15:00 UTC): GitHub a veces dispara
+  // con muchas horas de retraso un horario del día anterior. A mano (sin --once-a-day) siempre corre.
+  const mxHour = new Date(Date.now() - 6 * 3600 * 1000).getUTCHours();
+  if (ONCE_A_DAY && !DRY && mxHour < 9) {
+    console.log(`Son las ${mxHour}:xx en CDMX; la búsqueda automática corre a partir de las 9:00 am.`);
+    return;
+  }
   if (ONCE_A_DAY && !DRY && process.env.OWNER_USER_ID) {
     const since = startOfTodayMx();
     const { data } = await adminClient()
