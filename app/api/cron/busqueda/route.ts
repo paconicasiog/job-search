@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 /**
- * Vercel Cron (ver vercel.json) llama esta ruta a las 6:00 am CDMX y dispara la búsqueda diaria
+ * Vercel Cron (ver vercel.json) llama esta ruta a las 9:00 am CDMX y dispara la búsqueda diaria
  * en GitHub Actions. Así no dependemos de los horarios de GitHub, que suelen retrasarse horas.
  *
  * Variables en Vercel:

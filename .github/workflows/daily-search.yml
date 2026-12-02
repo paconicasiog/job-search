@@ -2,12 +2,12 @@ name: Búsqueda diaria de empleo
 
 on:
   schedule:
-    # El disparo principal es Vercel Cron (6:00 am CDMX, puntual) → /api/cron/busqueda.
+    # El disparo principal es Vercel Cron (9:00 am CDMX, puntual) → /api/cron/busqueda.
     # Estos horarios de GitHub son respaldo: GitHub suele retrasarlos horas.
     # Ninguno repite si ya hubo una búsqueda completa hoy (hora de CDMX).
-    - cron: "17 13 * * *"
-    - cron: "47 16 * * *"
-    - cron: "23 20 * * *"
+    - cron: "17 16 * * *"
+    - cron: "47 18 * * *"
+    - cron: "23 21 * * *"
   workflow_dispatch: # botón "Run workflow" para correrla a mano (siempre corre)
     inputs:
       once:
