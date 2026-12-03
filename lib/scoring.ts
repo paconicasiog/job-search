@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { config } from "./config";
 import { chatJson, embed } from "./openai";
 import { suggestSalary } from "./salary";
+import { parseSalaryText } from "./salaryNorm";
 import { truncate } from "./text";
 import type { CvMatch, Gate, RawOffer } from "./types";
 
@@ -42,7 +43,11 @@ const SCHEMA = {
     language_note: { type: "string" },
     work_mode: { type: "string", enum: ["remote", "hybrid", "onsite", "unknown"] },
     deadline: { type: "string", description: "YYYY-MM-DD o cadena vacía si no la dice" },
-    strengths: { type: "array", items: { type: "string" }, description: "1-3 viñetas cortas" },
+    strengths: {
+      type: "array",
+      items: { type: "string" },
+      description: "3-5 razones MUY cortas y concretas de por qué encaja con el perfil (p. ej. '7+ años pedidos', 'BI y finanzas', 'remoto desde México')",
+    },
     gaps: { type: "array", items: { type: "string" }, description: "1-3 viñetas cortas" },
     summary: { type: "string", description: "1-2 frases en español" },
   },
@@ -102,7 +107,11 @@ export function verdictFor(score: number): string {
 export async function scoreOffer(
   db: SupabaseClient,
   userId: string,
-  offer: Pick<RawOffer, "title" | "company" | "location" | "description" | "description_partial" | "work_mode"> & { salary?: string | null },
+  offer: Pick<RawOffer, "title" | "company" | "location" | "description" | "description_partial" | "work_mode"> & {
+    salary?: string | null;
+    salary_threshold_type?: string | null;
+    posted_salary_min?: number | null;
+  },
 ): Promise<Record<string, unknown>> {
   try {
     const embedding = await embed(offerText(offer));
@@ -155,9 +164,11 @@ ${truncate(offer.description || "(sin descripción)", 14000)}
     );
     const deadline = /^\d{4}-\d{2}-\d{2}$/.test(r.deadline) ? r.deadline : null;
 
-    // Banda que paga la empresa (si la oferta no está descartada por ubicación). Si falla, no afecta el puntaje.
+    // Banda estimada que paga la empresa, solo si NO publica salario (y no está descartada por ubicación).
+    // Una estimación nunca cumple el piso: es referencia. Si falla, no afecta el puntaje.
     let salary: Record<string, unknown> = {};
-    if (r.location_verdict !== "FAIL") {
+    const published = offer.posted_salary_min != null || parseSalaryText(offer.salary) !== null;
+    if (r.location_verdict !== "FAIL" && !published) {
       try {
         salary = await suggestSalary(offer);
       } catch {}
@@ -171,7 +182,7 @@ ${truncate(offer.description || "(sin descripción)", 14000)}
       location_note: r.location_note || null,
       language_gate: r.language_gate,
       language_note: r.language_gate === "PASS" ? null : r.language_note || null,
-      strengths: r.strengths.slice(0, 3),
+      strengths: r.strengths.slice(0, 5),
       gaps: r.gaps.slice(0, 3),
       summary: r.summary,
       best_cv_id: best.id,

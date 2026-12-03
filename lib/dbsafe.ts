@@ -8,7 +8,7 @@ export async function writeTolerant<T extends { error: { message: string } | nul
   onDrop?: (column: string) => void,
 ): Promise<T> {
   const r = { ...row };
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 40; i++) {
     const res = await op(r);
     const col = res.error?.message.match(/'([a-z_0-9]+)' column/)?.[1];
     if (!col || !(col in r)) return res;

@@ -4,11 +4,29 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { FilterBar } from "@/components/FilterBar";
 import { Shell } from "@/components/Shell";
 import { SubmitButton } from "@/components/SubmitButton";
-import { BestCv, GatePill, OfferMeta, SOURCE_LABEL, SalaryPill, Score, SourceLinks, ago } from "@/components/ui";
+import {
+  BestCv,
+  DECISION_LABEL,
+  DoubleFilterPills,
+  ELIGIBILITY_LABEL,
+  GatePill,
+  OfferMeta,
+  SALARY_FILTER_LABEL,
+  SOURCE_LABEL,
+  SalaryPill,
+  Score,
+  SourceLinks,
+  THRESHOLD_LABEL,
+  ago,
+} from "@/components/ui";
+import { DailySummary } from "@/components/DailySummary";
 import { DATE_PRESETS, inDateFilter, inScoreRange, matchesText, optionsFrom, param, roleOf, sortOffers, type Params } from "@/lib/offerFilters";
 import { requireUser } from "@/lib/supabase/server";
 import { applyRoles } from "@/lib/roles";
-import type { Offer } from "@/lib/types";
+import { categoryFor } from "@/lib/salaryNorm";
+import { STATUS_LABEL, type Offer } from "@/lib/types";
+
+const ACTIVE = ["nueva", "por_aplicar", "aplicada", "entrevista"];
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Bandeja · Mi búsqueda" };
@@ -28,14 +46,18 @@ function OfferCard({ o, role }: { o: Offer; role: string }) {
         </div>
       </div>
       {o.summary && <p style={{ marginTop: 8 }}>{o.summary}</p>}
+      {o.match_note && <p className="small" style={{ marginTop: 4 }}>Nota: {o.match_note}</p>}
       {(o.strengths?.length || o.gaps?.length) && (
         <ul className="bullets small">
-          {o.strengths?.slice(0, 2).map((s) => <li key={s}>✓ {s}</li>)}
+          {o.strengths?.slice(0, 5).map((s) => <li key={s}>✓ {s}</li>)}
           {o.gaps?.slice(0, 1).map((g) => <li key={g} className="muted">✗ {g}</li>)}
         </ul>
       )}
       <div className="row" style={{ marginTop: 6 }}>
-        <span className="pill accent">{role}</span>
+        <DoubleFilterPills o={o} />
+      </div>
+      <div className="row" style={{ marginTop: 6 }}>
+        <span className="pill accent">{o.category ?? categoryFor(role, o.title)}</span>
         <SalaryPill o={o} />
         <GatePill gate={o.location_verdict} label="Ubicación" note={o.location_note} />
         <GatePill gate={o.language_gate} label="Idioma" note={o.language_note} />
@@ -59,8 +81,10 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const { db } = await requireUser();
   await applyRoles(db);
+  const estado = param(sp, "estado") || "nueva";
+  const statuses = estado === "activas" ? ACTIVE : [estado];
   const [{ data }, { data: runs }, { data: cvs }] = await Promise.all([
-    db.from("offers").select("*").eq("status", "nueva").limit(500),
+    db.from("offers").select("*").in("status", statuses).limit(800),
     db.from("search_runs").select("*").order("started_at", { ascending: false }).limit(1),
     db.from("cvs").select("id,name"),
   ]);
@@ -68,7 +92,11 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
   const all = (data ?? []) as Offer[];
   const cvName = new Map((cvs ?? []).map((c) => [c.id as string, c.name as string]));
   const role = new Map(all.map((o) => [o.id, roleOf(o)]));
-  const blocked = (o: Offer) => o.location_verdict === "FAIL" || o.language_gate === "FAIL";
+  const categoryOf = (o: Offer) => o.category ?? categoryFor(role.get(o.id) ?? null, o.title);
+  const decisionFilter = param(sp, "decision");
+  // Fuera de la lista principal: descartadas por el doble filtro, ubicación o idioma (se ven abajo, con su motivo).
+  const blocked = (o: Offer) =>
+    decisionFilter !== "out" && (o.decision === "out" || o.location_verdict === "FAIL" || o.language_gate === "FAIL");
 
   const f = {
     q: param(sp, "q"),
@@ -85,7 +113,13 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
     guar_hasta: param(sp, "guar_hasta"),
     ciudad: param(sp, "ciudad"),
     origen: param(sp, "origen"),
-    orden: param(sp, "orden") || "score",
+    decision: decisionFilter,
+    piso: param(sp, "piso"),
+    eleg: param(sp, "eleg"),
+    salario: param(sp, "salario"),
+    categoria: param(sp, "categoria"),
+    estado: param(sp, "estado"),
+    orden: param(sp, "orden") || "prioridad",
   };
   const pass = (o: Offer) =>
     matchesText(o, f.q, `${o.strengths?.join(" ") ?? ""} ${role.get(o.id)}`) &&
@@ -96,6 +130,11 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
     (!f.cv || o.best_cv_id === f.cv) &&
     (!f.ciudad || (f.ciudad === "sin" ? !o.city : o.city === f.ciudad)) &&
     (!f.origen || (f.origen === "sin" ? !o.origin : o.origin === f.origen)) &&
+    (!f.decision || (o.decision ?? "sin") === f.decision) &&
+    (!f.piso || (o.salary_threshold_type ?? "unknown") === f.piso) &&
+    (!f.eleg || (o.eligibility_status ?? "unknown") === f.eleg) &&
+    (!f.salario || (o.salary_filter ?? "verify") === f.salario) &&
+    (!f.categoria || categoryOf(o) === f.categoria) &&
     inDateFilter(o.posted_at, f.publicada, f.pub_desde, f.pub_hasta) &&
     inDateFilter(o.created_at, f.guardada, f.guar_desde, f.guar_hasta);
 
@@ -108,7 +147,7 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
     ? Object.entries(run.source_stats as Record<string, { error: string | null }>).filter(([, v]) => v.error)
     : [];
   const stale = run ? (Date.now() - new Date(run.started_at).getTime()) / 3600000 > 30 : true;
-  const filtering = Object.entries(f).some(([k, v]) => k !== "orden" && v);
+  const filtering = Object.entries(f).some(([k, v]) => k !== "orden" && k !== "estado" && v);
 
   return (
     <Shell>
@@ -119,6 +158,7 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
           : "Aún no corre la búsqueda diaria."}
       </p>
       {stale && run && <p className="banner">La búsqueda diaria no ha corrido en más de un día. Revisa GitHub Actions.</p>}
+      <DailySummary db={db} />
       {failing.length > 0 && (
         <p className="banner">
           Fuentes con problemas en la última búsqueda: {failing.map(([k, v]) => `${k} (${v.error})`).join("; ")}
@@ -129,6 +169,36 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
         shown={inbox.length}
         total={visible.length}
         filters={[
+          {
+            name: "decision",
+            label: "Decisión",
+            options: [["", "Todas"], ...optionsFrom(all, (o) => o.decision ?? "sin", (v) => DECISION_LABEL[v] ?? "Sin clasificar")],
+          },
+          {
+            name: "piso",
+            label: "Piso aplicado",
+            options: [["", "Todos"], ...optionsFrom(all, (o) => o.salary_threshold_type ?? "unknown", (v) => THRESHOLD_LABEL[v] ?? v)],
+          },
+          {
+            name: "salario",
+            label: "Salario",
+            options: [["", "Todos"], ...optionsFrom(all, (o) => o.salary_filter ?? "verify", (v) => SALARY_FILTER_LABEL[v] ?? v)],
+          },
+          {
+            name: "eleg",
+            label: "Elegibilidad",
+            options: [["", "Todas"], ...optionsFrom(all, (o) => o.eligibility_status ?? "unknown", (v) => ELIGIBILITY_LABEL[v] ?? v)],
+          },
+          { name: "categoria", label: "Categoría", options: [["", "Todas"], ...optionsFrom(all, categoryOf)] },
+          {
+            name: "estado",
+            label: "Estado",
+            options: [
+              ["", "En bandeja"],
+              ["activas", "Todas las activas"],
+              ...(["por_aplicar", "aplicada", "entrevista", "descartada", "cerrada"] as const).map((s) => [s, STATUS_LABEL[s]] as [string, string]),
+            ],
+          },
           { name: "rol", label: "Rol", options: [["", "Todos"], ...optionsFrom(visible, (o) => role.get(o.id) ?? null)] },
           {
             name: "min",
@@ -144,6 +214,7 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
           { name: "cv", label: "CV sugerido", options: [["", "Todos"], ...optionsFrom(visible, (o) => o.best_cv_id, (v) => cvName.get(v) ?? "CV")] },
         ]}
         sorts={[
+          ["prioridad", "Prioridad (lista → revisar · México primero)"],
           ["score", "Mejor match"],
           ["publicacion", "Publicadas recientemente"],
           ["agregadas", "Guardadas recientemente"],
@@ -177,7 +248,7 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
 
       {filtered.length > 0 && (
         <details style={{ marginTop: 16 }}>
-          <summary>Filtradas por ubicación o idioma ({filtered.length})</summary>
+          <summary>Fuera por salario, elegibilidad, ubicación o idioma ({filtered.length})</summary>
           {filtered.map((o) => (
             <OfferCard key={o.id} o={o} role={role.get(o.id) ?? "Otro"} />
           ))}

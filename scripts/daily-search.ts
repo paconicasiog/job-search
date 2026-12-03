@@ -10,6 +10,9 @@ import { writeTolerant } from "../lib/dbsafe";
 import { config } from "../lib/config";
 import { matchRole, prefilterLocation } from "../lib/filters";
 import { scoreOffer } from "../lib/scoring";
+import { canonicalUrl, isFuzzyDuplicate } from "../lib/canonical";
+import { enrichFields } from "../lib/enrich";
+import { backfillCanonical, loadExisting, mergeSources, type ExistingOffer } from "../lib/ingest";
 import { suggestSalary } from "../lib/salary";
 import { enrichMissing } from "../lib/enrich";
 import { adzunaEnabled, searchAdzuna } from "../lib/sources/adzuna";
@@ -237,28 +240,42 @@ async function main() {
     .select("id")
     .single();
 
-  // Quitar las ya guardadas (en cualquier estado, incluidas las descartadas):
-  // misma empresa + puesto, o misma URL.
-  const existingKeys = new Set<string>();
-  const existingUrls = new Set<string>();
-  const lookup = async (column: "dedupe_key" | "url", values: string[], into: Set<string>) => {
-    for (let i = 0; i < values.length; i += 100) {
-      const { data, error } = await db
-        .from("offers")
-        .select(column)
-        .eq("user_id", userId)
-        .in(column, values.slice(i, i + 100));
-      if (error) throw new Error(`Leyendo ofertas guardadas: ${error.message}`);
-      data?.forEach((r: Record<string, string | null>) => r[column] && into.add(r[column]!));
-    }
-  };
-  await lookup("dedupe_key", offers.map((o) => o.key), existingKeys);
-  await lookup("url", offers.map((o) => o.url).filter((u): u is string => Boolean(u)), existingUrls);
-  const isSaved = (o: Found) => existingKeys.has(o.key) || (o.url !== null && existingUrls.has(o.url));
-  const fresh = offers.filter((o) => !isSaved(o)).slice(0, S.max_new_offers_per_run);
-  console.log(`Nuevas para puntuar: ${fresh.length} (ya guardadas: ${offers.length - offers.filter((o) => !isSaved(o)).length})`);
+  // Quitar las ya guardadas (en cualquier estado, incluidas las descartadas), en tres capas:
+  // (a) misma empresa + puesto, (b) misma URL canónica, (c) difuso: misma empresa + título parecido + ubicación
+  // (esta última SÍ se guarda, marcada como posible duplicado). A las ya guardadas solo se les actualiza last_seen_at.
+  await backfillCanonical(db, userId);
+  const existing = await loadExisting(db, userId);
+  const byKey = new Map(existing.map((e) => [e.dedupe_key, e]));
+  const byUrl = new Map<string, ExistingOffer>();
+  for (const e of existing) {
+    const c = e.canonical_url ?? canonicalUrl(e.url);
+    if (c && !byUrl.has(c)) byUrl.set(c, e);
+  }
+  const nowIso = new Date().toISOString();
+  const seenAgain: { ex: ExistingOffer; o: Found }[] = [];
+  const unsaved: (Found & { canon: string | null; fuzzyOf: string | null })[] = [];
+  for (const o of offers) {
+    const canon = canonicalUrl(o.url);
+    const hit = byKey.get(o.key) ?? (canon ? byUrl.get(canon) : undefined);
+    if (hit) seenAgain.push({ ex: hit, o });
+    else unsaved.push({ ...o, canon, fuzzyOf: existing.find((e) => isFuzzyDuplicate(o, e))?.id ?? null });
+  }
+  const fresh = unsaved.slice(0, S.max_new_offers_per_run);
+  console.log(`Nuevas para puntuar: ${fresh.length} (ya guardadas: ${seenAgain.length}${unsaved.some((u) => u.fuzzyOf) ? ` · posibles duplicados: ${unsaved.filter((u) => u.fuzzyOf).length}` : ""})`);
+
+  // Vistas otra vez: last_seen_at (+ la fuente nueva si es otro portal). Nunca se toca estado, notas ni postulación.
+  for (const { ex, o } of seenAgain) {
+    const merged = mergeSources(ex.sources, { source: o.source, origin: o.origin ?? originFor(o), url: o.url, seen_at: nowIso });
+    await writeTolerant({ last_seen_at: nowIso, ...(merged ? { sources: merged } : {}) }, (r) => db.from("offers").update(r).eq("id", ex.id));
+  }
+
+  const { data: ingestRun } = await writeTolerant<{ data: { id: string } | null; error: { message: string } | null }>(
+    { user_id: userId, origin: "busqueda_diaria", received: offers.length },
+    (r) => db.from("ingest_runs").insert(r).select("id").single(),
+  );
 
   let inserted = 0;
+  let ineligibleSkipped = 0;
   const missingCols = new Set<string>();
   const errors: string[] = [];
   for (const [i, o] of fresh.entries()) {
@@ -270,31 +287,70 @@ async function main() {
       }
       o.work_mode ??= d.work_mode;
     }
-    const scored = await scoreOffer(db, userId, o);
-    const { role: _role, key, ...rest } = o;
-    const row: Record<string, unknown> = { ...rest, origin: rest.origin ?? originFor(rest), ...scored, user_id: userId, dedupe_key: key, status: "nueva" };
+    const { role: _role, key, canon, fuzzyOf, ...rest } = o;
+    // 1) Datos + doble filtro (tipo de contratación, salario normalizado, elegibilidad)
+    let enriched: Record<string, unknown> = {};
+    try {
+      enriched = await enrichFields(rest);
+    } catch (e) {
+      console.log(`  (datos pendientes: ${e instanceof Error ? e.message : e})`);
+    }
+    // 2) Puntaje (ordena, nunca descarta). Si ya quedó fuera por elegibilidad no se gasta IA en puntuarla.
+    const scored =
+      enriched.eligibility_status === "ineligible"
+        ? (ineligibleSkipped++, {})
+        : await scoreOffer(db, userId, {
+            ...rest,
+            work_mode: rest.work_mode ?? (enriched.work_mode as RawOffer["work_mode"]) ?? null,
+            salary_threshold_type: enriched.salary_threshold_type as string | undefined,
+            posted_salary_min: enriched.posted_salary_min as number | undefined,
+          });
+    const origin = rest.origin ?? originFor(rest);
+    const row: Record<string, unknown> = {
+      ...rest,
+      origin,
+      ...enriched,
+      ...scored,
+      user_id: userId,
+      dedupe_key: key,
+      status: "nueva",
+      canonical_url: canon,
+      sources: [{ source: rest.source, origin, url: rest.url, seen_at: nowIso }],
+      first_seen_at: nowIso,
+      last_seen_at: nowIso,
+      possible_duplicate_of: fuzzyOf,
+      ingest_run_id: ingestRun?.id ?? null,
+    };
     for (const c of missingCols) delete row[c];
     // Si falta una columna nueva (migración pendiente), guarda sin ese dato.
-    const { error } = await writeTolerant(
+    let { error } = await writeTolerant(
       row,
       (r) => db.from("offers").upsert(r, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true }),
       (c) => missingCols.add(c),
     );
+    if (error && /canonical_url/.test(error.message)) {
+      delete row.canonical_url; // otra oferta ya tiene esa URL
+      ({ error } = await writeTolerant(row, (r) => db.from("offers").upsert(r, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true })));
+    }
     if (error) errors.push(`${o.title}: ${error.message}`);
     else inserted++;
+    const s = scored as Record<string, unknown>;
     console.log(
-      `  ${i + 1}/${fresh.length} ${typeof scored.score === "number" ? String(scored.score).padStart(3) : "  –"} ${o.title} — ${o.company ?? "?"}${scored.scoring_error ? `  ⚠ ${scored.scoring_error}` : ""}`,
+      `  ${i + 1}/${fresh.length} ${typeof s.score === "number" ? String(s.score).padStart(3) : "  –"} [${enriched.decision ?? "?"}] ${o.title} — ${o.company ?? "?"}${s.scoring_error ? `  ⚠ ${s.scoring_error}` : ""}`,
     );
   }
+  if (ineligibleSkipped) console.log(`Sin puntuar por no ser elegibles desde México: ${ineligibleSkipped}`);
+  if (ingestRun?.id)
+    await writeTolerant(
+      { inserted, duplicates: seenAgain.length, possible_duplicates: fresh.filter((f) => f.fuzzyOf).length, invalid: errors.length },
+      (r) => db.from("ingest_runs").update(r).eq("id", ingestRun.id),
+    );
 
   // Reintentar las que se guardaron sin puntaje (p. ej. OpenAI falló otro día)
-  const { data: unscored } = await db
-    .from("offers")
-    .select("*")
-    .eq("user_id", userId)
-    .in("status", ["nueva", "por_aplicar"])
-    .is("score", null)
-    .limit(20);
+  // (las que quedaron fuera por elegibilidad no se puntúan a propósito)
+  const unscoredQuery = () => db.from("offers").select("*").eq("user_id", userId).in("status", ["nueva", "por_aplicar"]).is("score", null);
+  let { data: unscored, error: unscoredErr } = await unscoredQuery().or("eligibility_status.is.null,eligibility_status.neq.ineligible").limit(20);
+  if (unscoredErr) ({ data: unscored } = await unscoredQuery().limit(20)); // antes de la migración 0009
   for (const o of unscored ?? []) {
     const scored = await scoreOffer(db, userId, o);
     await writeTolerant(scored, (r) => db.from("offers").update(r).eq("id", o.id));
