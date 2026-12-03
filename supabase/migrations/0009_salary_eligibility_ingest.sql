@@ -4,6 +4,9 @@
 -- (salvo rellenar first_seen_at / last_seen_at / sources en columnas nuevas).
 -- Reversión: supabase/rollback/0009_down.sql
 
+-- Por si 0007 no se corrió: la columna origin (dónde estaba publicada) la usa el relleno de `sources`.
+alter table public.offers add column if not exists origin text;
+
 -- ---------------------------------------------------------------
 -- Salario normalizado (siempre BRUTO mensual) sin perder el original
 -- ---------------------------------------------------------------
