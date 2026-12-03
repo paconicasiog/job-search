@@ -1,9 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { deleteOffer, rescore, saveDetails, setStatus, suggestSalaryFor } from "../../actions";
+import { deleteOffer, recomputeFilters, rescore, saveDetails, setStatus, suggestSalaryFor } from "../../actions";
 import { Shell } from "@/components/Shell";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/SubmitButton";
-import { BestCv, GatePill, OfferMeta, Score, SourceLinks, fmtDay, salaryRange } from "@/components/ui";
+import { BestCv, DoubleFilterPills, GatePill, OfferMeta, Score, SourceLinks, fmtDay, publishedSalary, salaryRange } from "@/components/ui";
 import { ApplyQuestions } from "@/components/ApplyQuestions";
 import { Process } from "@/components/Process";
 import { cityNames, companyNames, originNames } from "@/lib/companies";
@@ -11,6 +12,9 @@ import { ORIGINS } from "@/lib/origin";
 import { PickOrAdd } from "@/components/PickOrAdd";
 import { requireUser } from "@/lib/supabase/server";
 import { APP_Q_LABEL, CHANNELS, STATUSES, STATUS_LABEL, type AppQA, type Offer, type ProcessStep } from "@/lib/types";
+
+const span = (a: number, b: number | null | undefined) =>
+  b == null || b === a ? a.toLocaleString("en-US") : `${a.toLocaleString("en-US")}–${b.toLocaleString("en-US")}`;
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -70,24 +74,98 @@ export default async function OfferPage({
         ))}
       </div>
 
-      <h2>Cuánto paga la empresa</h2>
+      <h2>Doble filtro: salario y elegibilidad</h2>
+      <div className="row">
+        <DoubleFilterPills o={o} />
+      </div>
+      {!o.decision && <p className="small muted">Aún sin clasificar (se hace en la siguiente búsqueda diaria o con el botón).</p>}
+      <div className="card" style={{ marginTop: 8 }}>
+        <strong>Salario publicado</strong>
+        {o.salary_type === "published" ? (
+          <>
+            <div style={{ fontSize: 20, fontWeight: 700 }}>{publishedSalary(o)}</div>
+            <p className="small" style={{ margin: "4px 0 0" }}>
+              Original: {o.salary_amount_original} {o.salary_currency_original ?? ""} por {o.salary_period_original ?? "?"}
+              {o.salary ? ` · Texto: “${o.salary}”` : ""}
+            </p>
+            {(o.salary_min_usd_monthly != null || o.salary_min_mxn_monthly != null) && (
+              <p className="small muted" style={{ margin: "4px 0 0" }}>
+                {o.salary_min_usd_monthly != null && `${span(o.salary_min_usd_monthly, o.salary_max_usd_monthly)} USD/mes`}
+                {o.salary_min_mxn_monthly != null && ` · ${span(o.salary_min_mxn_monthly, o.salary_max_mxn_monthly)} MXN/mes`}
+                {o.fx_rate_used ? ` · tipo de cambio ${o.fx_rate_used} MXN/USD del ${o.fx_date} (BCE)` : ""}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="small muted" style={{ margin: "4px 0 0" }}>La vacante no publica salario{o.salary ? ` (texto: “${o.salary}”)` : ""}.</p>
+        )}
+        {o.salary_note && <p className="small" style={{ margin: "4px 0 0" }}>{o.salary_note}</p>}
+        {o.bonus_equity_note && <p className="small muted" style={{ margin: "4px 0 0" }}>Bono / equity (no cuenta para el piso): {o.bonus_equity_note}</p>}
+      </div>
+      <div className="card">
+        <strong>Elegibilidad desde México</strong>
+        <p className="small" style={{ margin: "4px 0 0" }}>
+          {o.eligibility_reason ?? "Sin evidencia todavía."}
+          {o.eligibility_source_url ? (
+            <>
+              {" "}
+              <a href={o.eligibility_source_url} target="_blank" rel="noreferrer">fuente</a>
+            </>
+          ) : null}
+        </p>
+      </div>
+      <form action={recomputeFilters.bind(null, o.id)} style={{ marginTop: 6 }}>
+        <SubmitButton pending="Clasificando…">Volver a clasificar (IA)</SubmitButton>
+      </form>
+
+      <h2>Salario estimado (IA)</h2>
       {salaryRange(o) ? (
         <div className="card">
           <div style={{ fontSize: 22, fontWeight: 700 }}>
-            {salaryRange(o)} <span className="small muted" style={{ fontWeight: 400 }}>brutos al mes (estimado)</span>
+            {salaryRange(o)} <span className="small muted" style={{ fontWeight: 400 }}>brutos al mes · ESTIMADO</span>
           </div>
           {o.suggested_salary_note && <p className="small" style={{ margin: "4px 0 0" }}>{o.suggested_salary_note}</p>}
           <p className="small muted" style={{ margin: "4px 0 0" }}>
-            Estimación de la IA{o.suggested_salary_at ? ` del ${fmtDay(o.suggested_salary_at)}` : ""}: banda que probablemente paga esta empresa por la posición, no un dato oficial.
-            {o.salary ? ` La oferta publica: ${o.salary}.` : ""}
+            Estimación de la IA{o.suggested_salary_at ? ` del ${fmtDay(o.suggested_salary_at)}` : ""}: banda que probablemente paga esta
+            empresa por la posición. No es un dato de la empresa y nunca cuenta para cumplir el piso.
           </p>
         </div>
       ) : (
-        <p className="small muted">{o.salary ? `La oferta publica: ${o.salary}. ` : ""}Aún no hay estimación de sueldo para esta oferta.</p>
+        <p className="small muted">{o.suggested_salary_note ?? "Aún no hay estimación de sueldo para esta oferta."}</p>
       )}
       <form action={suggestSalaryFor.bind(null, o.id)} style={{ marginTop: 6 }}>
         <SubmitButton pending="Calculando…">{salaryRange(o) ? "Recalcular estimación" : "Estimar cuánto paga"}</SubmitButton>
       </form>
+
+      {(o.sources?.length ?? 0) > 0 && (
+        <>
+          <h2>Dónde se vio</h2>
+          <ul className="bullets small">
+            {o.sources!.map((src, i) => (
+              <li key={i}>
+                {src.origin ?? src.source}
+                {src.found_by ? ` (encontrada por ${src.found_by})` : ""} · {fmtDay(src.seen_at)}
+                {src.url ? (
+                  <>
+                    {" "}
+                    · <a href={src.url} target="_blank" rel="noreferrer">link</a>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <p className="small muted">
+            Vista por primera vez {o.first_seen_at ? fmtDay(o.first_seen_at) : "—"} · última vez {o.last_seen_at ? fmtDay(o.last_seen_at) : "—"}
+            {o.link_status ? ` · link: ${o.link_status === "vivo" ? "vivo" : o.link_status === "posible_cerrada" ? "posiblemente cerrada" : "no verificado"}` : ""}
+            {o.possible_duplicate_of ? (
+              <>
+                {" "}
+                · <Link href={`/oferta/${o.possible_duplicate_of}`}>posible duplicado de otra vacante</Link>
+              </>
+            ) : null}
+          </p>
+        </>
+      )}
 
       <h2>Postulación</h2>
       <form action={saveDetails.bind(null, o.id)}>

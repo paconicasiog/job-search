@@ -1,5 +1,8 @@
 "use server";
 
+import { canonicalUrl } from "@/lib/canonical";
+import { getFx } from "@/lib/fx";
+import { backfillCanonical, runIngest, type IngestReport } from "@/lib/ingest";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -167,6 +170,52 @@ export async function rescore(id: string) {
   revalidatePath(`/oferta/${id}`);
 }
 
+/** Vuelve a clasificar con IA: datos, tipo de contratación, salario normalizado, elegibilidad y decisión. */
+export async function recomputeFilters(id: string) {
+  const { db } = await requireUser();
+  const { data: o } = await db.from("offers").select("id,title,company,location,work_mode,salary,description,url").eq("id", id).single();
+  if (!o) throw new Error("Oferta no encontrada");
+  const fields = await enrichFields(o);
+  // La modalidad que ya tenía manda (enrichFields solo la rellena si faltaba). Nunca toca estado ni notas.
+  const { error } = await writeTolerant(fields, (r) => db.from("offers").update(r).eq("id", id));
+  if (error) throw new Error(error.message);
+  revalidatePath(`/oferta/${id}`);
+}
+
+export type ImportState = { error?: string; report?: IngestReport };
+
+/** Importa un JSON de vacantes (Muse) con tu sesión: valida, deduplica y aplica el doble filtro. */
+export async function importOffers(_: ImportState, form: FormData): Promise<ImportState> {
+  const { db, user } = await requireUser();
+  const file = form.get("file");
+  const pasted = String(form.get("json") || "").trim();
+  let text = pasted;
+  let fileName: string | null = null;
+  if (file instanceof File && file.size > 0) {
+    if (file.size > 5_000_000) return { error: "El archivo pesa más de 5 MB." };
+    text = await file.text();
+    fileName = file.name;
+  }
+  if (!text) return { error: "Sube el archivo JSON o pégalo en el cuadro." };
+  let input: unknown;
+  try {
+    input = JSON.parse(text);
+  } catch (e) {
+    return { error: `No es un JSON válido: ${e instanceof Error ? e.message : e}` };
+  }
+  const dryRun = form.get("dry_run") === "on";
+  if (!dryRun) await backfillCanonical(db, user.id, 200);
+  const report = await runIngest(db, user.id, input, {
+    origin: String(form.get("origin") || "muse"),
+    foundBy: "Muse",
+    fx: await getFx(),
+    dryRun,
+    fileName,
+  });
+  if (!dryRun) revalidatePath("/", "layout");
+  return { report };
+}
+
 /** Calcula (o recalcula) la banda que paga la empresa por esta posición. */
 export async function suggestSalaryFor(id: string) {
   const { db } = await requireUser();
@@ -253,6 +302,7 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
   };
   // ¿Ya está guardada? (mismo link, o misma empresa + puesto)
   const key = dedupeKey(company, title);
+  const canon = canonicalUrl(url);
   const dupe = await db
     .from("offers")
     .select("id")
@@ -260,6 +310,10 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
     .limit(1)
     .maybeSingle();
   if (dupe.data) redirect(`/oferta/${dupe.data.id}?ya=1`);
+  if (canon) {
+    const byCanon = await db.from("offers").select("id").eq("canonical_url", canon).limit(1).maybeSingle();
+    if (byCanon.data) redirect(`/oferta/${byCanon.data.id}?ya=1`);
+  }
 
   const scored = await scoreOffer(db, user.id, offer);
   const insert = (row: Record<string, unknown>) => db.from("offers").insert(row).select("id").single();
@@ -267,6 +321,10 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
     ...offer,
     ...scored,
     origin,
+    canonical_url: canon,
+    sources: [{ source: "manual", origin, url, seen_at: new Date().toISOString() }],
+    first_seen_at: new Date().toISOString(),
+    last_seen_at: new Date().toISOString(),
     user_id: user.id,
     dedupe_key: key,
     status: STATUSES.includes(status) ? status : "por_aplicar",
@@ -280,7 +338,7 @@ export async function addOffer(_: FormState, form: FormData): Promise<FormState>
     enriched = await enrichFields(offer);
   } catch {}
   if (Object.keys(enriched).length || Object.keys(mine).length)
-    await db.from("offers").update({ ...enriched, ...mine }).eq("id", data.id);
+    await writeTolerant({ ...enriched, ...mine }, (r) => db.from("offers").update(r).eq("id", data.id));
   revalidatePath("/", "layout");
   redirect(`/oferta/${data.id}`);
 }

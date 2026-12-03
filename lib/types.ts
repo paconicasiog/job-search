@@ -93,6 +93,39 @@ export interface Offer extends RawOffer {
   suggested_salary_at?: string | null;
   state?: string | null;
   country?: string | null;
+  // Doble filtro (migración 0009)
+  salary_amount_original?: string | null;
+  salary_currency_original?: string | null;
+  salary_period_original?: string | null;
+  salary_min_usd_monthly?: number | null;
+  salary_max_usd_monthly?: number | null;
+  salary_min_mxn_monthly?: number | null;
+  salary_max_mxn_monthly?: number | null;
+  salary_type?: "published" | "estimated_ai" | "market_estimate" | "unknown" | null;
+  salary_confidence?: "high" | "medium" | "low" | null;
+  salary_is_gross?: boolean | null;
+  salary_note?: string | null;
+  bonus_equity_note?: string | null;
+  fx_rate_used?: number | null;
+  fx_date?: string | null;
+  salary_threshold_type?: "remote" | "mexico_local" | "unknown" | null;
+  salary_filter?: "meets" | "below" | "upper_only" | "verify" | null;
+  meets_threshold?: boolean | null;
+  eligibility_status?: "eligible" | "ineligible" | "unknown" | null;
+  eligibility_reason?: string | null;
+  eligibility_source_url?: string | null;
+  decision?: "ready" | "review" | "out" | null;
+  filter_out_reason?: string | null;
+  filters_at?: string | null;
+  category?: string | null;
+  match_note?: string | null;
+  canonical_url?: string | null;
+  sources?: { source: string; origin?: string | null; url?: string | null; seen_at: string; found_by?: string }[] | null;
+  possible_duplicate_of?: string | null;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+  link_status?: "vivo" | "posible_cerrada" | "no_verificado" | null;
+  link_checked_at?: string | null;
   updated_at: string;
 }
 

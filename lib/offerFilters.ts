@@ -68,8 +68,17 @@ export function optionsFrom(offers: Offer[], key: (o: Offer) => string | null, l
     .map(([v, n]) => [v, `${label(v)} (${n})`] as [string, string]);
 }
 
+const DECISION_RANK: Record<string, number> = { ready: 0, review: 1, out: 2 };
+/** México primero: contratación local en México o país México. */
+export const isMexico = (o: Offer) => o.salary_threshold_type === "mexico_local" || o.country === "México";
+
 export function sortOffers(list: Offer[], orden: string): Offer[] {
   const by = {
+    // Prioridad: lista para aplicar → revisar → fuera; dentro, México primero; luego el match (que ordena, nunca descarta).
+    prioridad: (a: Offer, b: Offer) =>
+      (DECISION_RANK[a.decision ?? "review"] - DECISION_RANK[b.decision ?? "review"]) ||
+      (Number(isMexico(b)) - Number(isMexico(a))) ||
+      ((b.score ?? -1) - (a.score ?? -1)),
     score: (a: Offer, b: Offer) => (b.score ?? -1) - (a.score ?? -1),
     recientes: (a: Offer, b: Offer) => (b.posted_at ?? b.created_at).localeCompare(a.posted_at ?? a.created_at),
     agregadas: (a: Offer, b: Offer) => b.created_at.localeCompare(a.created_at),

@@ -109,6 +109,31 @@
         "analista bi",
         "desarrollador bi"
       ]
+    },
+    {
+      "name": "Finanzas / FP&A",
+      "queries": [
+        "FP&A Manager",
+        "Financial Planning and Analysis",
+        "Strategic Finance",
+        "Gerente de Planeación Financiera"
+      ],
+      "title_keywords": [
+        "fp&a",
+        "fp and a",
+        "financial planning",
+        "planeacion financiera",
+        "planeación financiera",
+        "strategic finance",
+        "finance manager",
+        "finance lead",
+        "head of finance",
+        "finance & strategy",
+        "finance and strategy",
+        "gerente de finanzas",
+        "director de finanzas",
+        "business finance"
+      ]
     }
   ],
   "location": {

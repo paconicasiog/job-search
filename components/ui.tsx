@@ -138,12 +138,72 @@ export function salaryRange(o: Offer): string | null {
   return `$${k(o.suggested_salary_min)}${max} ${cur}`;
 }
 
+/** Estimación de la IA: siempre rotulada como estimado (nunca como dato de la empresa). */
 export function SalaryPill({ o }: { o: Offer }) {
   const r = salaryRange(o);
   if (!r) return null;
   return (
-    <span className="pill ok" title={o.suggested_salary_note ?? undefined}>
-      Paga ~{r}/mes
+    <span className="pill" title={o.suggested_salary_note ?? undefined}>
+      Estimado IA ~{r}/mes
     </span>
   );
 }
+
+const money = (n: number) =>
+  n >= 10000 ? `$${Math.round(n / 1000)}k` : n >= 1000 ? `$${(Math.round(n / 100) / 10).toString()}k` : `$${n}`;
+
+/** Salario PUBLICADO por la empresa, normalizado a bruto mensual en la moneda de su piso. */
+export function publishedSalary(o: Offer): string | null {
+  if (o.salary_type !== "published") return null;
+  const usd =
+    o.salary_threshold_type === "remote" || (o.salary_threshold_type !== "mexico_local" && o.salary_currency_original === "USD");
+  const min = usd ? o.salary_min_usd_monthly : o.salary_min_mxn_monthly;
+  const max = usd ? o.salary_max_usd_monthly : o.salary_max_mxn_monthly;
+  if (min == null) return o.salary ?? null;
+  const gross = o.salary_is_gross === false ? " NETO" : o.salary_is_gross ? " bruto" : "";
+  const range = max != null && max !== min ? `${money(min)}–${money(max)}` : money(min);
+  return `${range} ${usd ? "USD" : "MXN"}${gross}/mes`;
+}
+
+export const DECISION_LABEL: Record<string, string> = { ready: "Lista para aplicar", review: "Revisar antes de aplicar", out: "Fuera" };
+export const SALARY_FILTER_LABEL: Record<string, string> = {
+  meets: "cumple el piso",
+  below: "debajo del piso",
+  upper_only: "solo en la parte alta",
+  verify: "por verificar",
+};
+export const ELIGIBILITY_LABEL: Record<string, string> = {
+  eligible: "Elegible desde México",
+  ineligible: "No elegible",
+  unknown: "Elegibilidad por verificar",
+};
+export const THRESHOLD_LABEL: Record<string, string> = {
+  remote: "Remoto ≥ $4k USD",
+  mexico_local: "México ≥ $90k MXN",
+  unknown: "piso sin definir",
+};
+
+/** Los dos filtros por separado (salario y elegibilidad) + la decisión combinada. */
+export function DoubleFilterPills({ o }: { o: Offer }) {
+  if (!o.decision) return null;
+  const cls = (v: string | null | undefined, good: string, bad: string) => (v === good ? "ok" : v === bad ? "bad" : "warn");
+  const pub = publishedSalary(o);
+  return (
+    <>
+      <span className={`pill ${o.decision === "ready" ? "ok" : o.decision === "out" ? "bad" : "warn"}`}>
+        {DECISION_LABEL[o.decision]}
+        {o.filter_out_reason ? ` (${o.filter_out_reason})` : ""}
+      </span>
+      <span className={`pill ${cls(o.salary_filter, "meets", "below")}`} title={o.salary_note ?? undefined}>
+        Salario: {pub ? `${pub} · ` : "no publicado · "}
+        {SALARY_FILTER_LABEL[o.salary_filter ?? "verify"]} ({THRESHOLD_LABEL[o.salary_threshold_type ?? "unknown"]})
+      </span>
+      <span className={`pill ${cls(o.eligibility_status, "eligible", "ineligible")}`} title={o.eligibility_reason ?? undefined}>
+        {ELIGIBILITY_LABEL[o.eligibility_status ?? "unknown"]}
+      </span>
+      {o.possible_duplicate_of && <span className="pill warn">Posible duplicado</span>}
+      {o.link_status === "posible_cerrada" && <span className="pill bad">Link: posiblemente cerrada</span>}
+    </>
+  );
+}
+

@@ -18,6 +18,13 @@ export const ORIGINS = [
   "We Work Remotely",
   "Working Nomads",
   "Dynamite Jobs",
+  "Near",
+  "Puente",
+  "Pavago",
+  "Lupa Hire",
+  "Get on Board",
+  "Remotive",
+  "Jobgether",
 ] as const;
 
 const BY_DOMAIN: [RegExp, string][] = [
@@ -32,6 +39,13 @@ const BY_DOMAIN: [RegExp, string][] = [
   [/weworkremotely\./i, "We Work Remotely"],
   [/workingnomads\./i, "Working Nomads"],
   [/dynamitejobs\./i, "Dynamite Jobs"],
+  [/hirewithnear\.|(^|\.)near\.(co|com)$/i, "Near"],
+  [/puente/i, "Puente"],
+  [/pavago/i, "Pavago"],
+  [/lupa-?hire|(^|\.)lupa\./i, "Lupa Hire"],
+  [/getonbrd\./i, "Get on Board"],
+  [/remotive\./i, "Remotive"],
+  [/jobgether\./i, "Jobgether"],
   [
     /greenhouse\.io|lever\.co|myworkdayjobs|workday\.com|smartrecruiters|teamtailor|recruitee|bamboohr|ashbyhq|successfactors|taleo|icims|oraclecloud|jobvite|breezy\.hr|personio|gupy\.io|^(jobs|careers|empleos|trabajos|vacantes)\./i,
     "Página de la empresa",
